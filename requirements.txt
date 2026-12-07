@@ -2,3 +2,4 @@ Flask==3.1.0
 gunicorn==23.0.0
 segno==1.6.1
 tzdata
+Pillow==11.3.0

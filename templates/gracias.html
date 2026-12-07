@@ -1,6 +1,45 @@
 {% extends "base.html" %}
-{% block contenido %}
-<div class="tarjeta centro"><span class="trofeo">✅</span><h1>¡Voto registrado!</h1>
-<p>Gracias por participar. Los ganadores se anunciarán en la premiación.</p>
-<a href="{{ url_for('inicio') }}">Votar con otro número</a></div>
+{% from "_piezas.html" import avatar, icono %}
+{% block pagina %}
+<header class="margen cabecera-votante fila-h entre g16">
+  <div class="fila-h g16">
+    <img class="logo" src="{{ url_for('static', filename='logo.jpg') }}" alt="Logo">
+    <span class="titular-md">{{ titulo }}</span>
+  </div>
+  <span class="insignia verde" role="status">{{ icono('check_circle', 'lleno') }}Boleta recibida</span>
+</header>
+<main class="margen pila g24" style="flex:1;padding-top:16px;padding-bottom:16px">
+  <section class="heroe pila g16">
+    <div class="sello">{{ icono('verified', 'lleno') }}</div>
+    <div class="pila g4">
+      <h1 class="display">¡Tu voto fue registrado!</h1>
+      <p class="cuerpo">Gracias por participar. Anunciaremos a los ganadores en vivo durante la reunión.</p>
+    </div>
+    {% if boleta %}<div class="pastilla"><span class="mono">Boleta #{{ boleta.numero }}</span><span aria-hidden="true">·</span><span class="mono">{{ boleta.hora }}</span></div>{% endif %}
+  </section>
+  {% if resumen %}
+  <article class="tarjeta pila g16">
+    <header class="fila-h entre g8">
+      <h2 class="titular-md">Resumen de tu boleta</h2>
+      <span class="mono">{{ resumen|length }} de {{ resumen|length }}</span>
+    </header>
+    <div class="pila g8">
+      {% for r in resumen %}
+      <div class="elegido">
+        <div class="fila-h g16 min0">
+          {{ avatar(r, 'm') }}
+          <div class="pila g4 min0"><span class="etiqueta cuerpo">{{ r.categoria }}</span><span class="titulo-md">{{ r.nombre }}</span></div>
+        </div>
+        {{ icono('check_circle', 'lleno') }}
+      </div>
+      {% endfor %}
+    </div>
+  </article>
+  {% endif %}
+</main>
+<footer class="margen pila g8" style="padding-top:8px;padding-bottom:24px;align-items:center;text-align:center">
+  <a class="boton" href="{{ url_for('inicio') }}">{{ icono('arrow_back') }}Volver al inicio</a>
+  <p class="cuerpo">Solo se permite una boleta por participante.</p>
+</footer>
+<style>.elegido > .ms { color:var(--primario); font-size:24px; padding-right:4px; }</style>
 {% endblock %}

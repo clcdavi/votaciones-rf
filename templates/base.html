@@ -4,13 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#420C3B">
   <title>{{ titulo }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='logo.jpg') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&family=Instrument+Sans:wght@400;500;600;700&family=Red+Hat+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&icon_names=arrow_back,check_circle,download,emoji_events,expand_more,how_to_vote,info,leaderboard,logout,radio_button_unchecked,task_alt,tips_and_updates,verified&display=block" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}?v=4">
 </head>
 <body>
-  <main class="{% block ancho %}angosto{% endblock %}">
-    {% for m in get_flashed_messages() %}<p class="aviso" role="alert">{{ m }}</p>{% endfor %}
-    {% block contenido %}{% endblock %}
-  </main>
+{% block cuerpo %}
+  <div class="pagina">
+    {% block pagina %}{% endblock %}
+  </div>
+{% endblock %}
 </body>
 </html>

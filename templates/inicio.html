@@ -1,16 +1,34 @@
 {% extends "base.html" %}
-{% block contenido %}
-<header class="portada"><span class="trofeo">🏆</span><h1>{{ titulo }}</h1></header>
-{% if abierta %}
-<form method="post" action="{{ url_for('ingresar') }}" class="tarjeta">
-  <input type="hidden" name="csrf" value="{{ csrf() }}">
-  <label for="telefono">Tu número de celular</label>
-  <input id="telefono" name="telefono" type="tel" inputmode="numeric" autocomplete="tel" required
-         placeholder="{{ ayuda }}">
-  <button>Empezar a votar</button>
-  <p class="nota">Solo se usa para que cada persona vote una vez.</p>
-</form>
-{% else %}
-<p class="tarjeta centro">La votación está cerrada en este momento.</p>
-{% endif %}
+{% from "_piezas.html" import icono %}
+{% block pagina %}
+<header class="margen cabecera-votante pila g16">
+  <div class="fila-h g16">
+    <img class="logo" src="{{ url_for('static', filename='logo.jpg') }}" alt="Logo">
+    {% if abierta %}<span class="insignia naranja" role="status"><span class="punto"></span>Votación en vivo</span>
+    {% else %}<span class="insignia gris" role="status">Votación cerrada</span>{% endif %}
+  </div>
+  <div class="pila g4">
+    <h1 class="display">{{ titulo }}</h1>
+    <p class="cuerpo">Elige a tu nominado favorito en cada categoría. Cada persona vota una sola vez.</p>
+  </div>
+</header>
+<main class="margen pila g16" style="padding-bottom:32px">
+  {% for m in get_flashed_messages() %}<p class="aviso" role="alert">{{ m }}</p>{% endfor %}
+  {% if abierta %}
+  <form method="post" action="{{ url_for('ingresar') }}" class="tarjeta pila g16">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <div>
+      <label class="etiqueta-lg" for="telefono">Tu número de celular</label>
+      <input class="campo" id="telefono" name="telefono" type="tel" inputmode="numeric" autocomplete="tel" required placeholder="{{ ayuda }}">
+    </div>
+    <button class="boton">{{ icono('how_to_vote') }}Empezar a votar</button>
+    <p class="cuerpo">Solo se usa para que cada persona vote una vez.</p>
+  </form>
+  {% else %}
+  <div class="tarjeta pila g8" style="text-align:center;align-items:center">
+    <p class="titulo-md">La votación está cerrada en este momento.</p>
+    <p class="cuerpo">Vuelve a intentarlo cuando el organizador la abra.</p>
+  </div>
+  {% endif %}
+</main>
 {% endblock %}

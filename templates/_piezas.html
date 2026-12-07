@@ -1,0 +1,5 @@
+{% macro avatar(n, clase='') -%}
+{% if n.foto %}<img class="avatar {{ clase }}" src="{{ url_for('foto', nombre=n.foto) }}" alt="" loading="lazy">
+{%- else %}<span class="avatar {{ clase }} iniciales" aria-hidden="true">{{ n.nombre|iniciales }}</span>{% endif %}
+{%- endmacro %}
+{% macro icono(nombre, clase='') %}<span class="ms {{ clase }}" aria-hidden="true">{{ nombre }}</span>{% endmacro %}

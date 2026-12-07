@@ -1,27 +1,122 @@
 {% extends "base.html" %}
-{% block contenido %}
-<h1>{{ titulo }}</h1>
-<p class="nota">Votando con el número <strong>{{ telefono }}</strong>. <a href="{{ url_for('inicio') }}">No es mi número</a></p>
-<form method="post" id="boleta">
+{% from "_piezas.html" import avatar, icono %}
+{% block pagina %}
+<header class="margen cabecera-votante pila g16">
+  <div class="fila-h entre g16">
+    <div class="fila-h g16">
+      <img class="logo" src="{{ url_for('static', filename='logo.jpg') }}" alt="Logo">
+      <span class="insignia naranja" role="status"><span class="punto"></span>Votación en vivo</span>
+    </div>
+    <button type="button" class="icono-boton" id="info-boton" aria-label="Cómo funciona la votación" aria-expanded="false">{{ icono('info') }}</button>
+  </div>
+  <div class="pila g4">
+    <h1 class="display">{{ titulo }}</h1>
+    <p class="cuerpo">Toca a tu nominado favorito en cada categoría y envía tu boleta antes del cierre.</p>
+  </div>
+  <div class="info" id="info" hidden>
+    {{ icono('tips_and_updates') }}
+    <p class="cuerpo">Puedes cambiar tu elección las veces que quieras antes de presionar Enviar boleta. Después de enviarla ya no se puede modificar.
+      Votando con el número <strong>{{ telefono }}</strong>. <a href="{{ url_for('inicio') }}">No es mi número</a></p>
+  </div>
+  <nav class="chips" aria-label="Filtrar categorías">
+    <button type="button" class="chip" data-filtro="todas" aria-pressed="true">Todas ({{ categorias|length }})</button>
+    <button type="button" class="chip" data-filtro="pendientes" aria-pressed="false">Por votar (<span id="n-pendientes">{{ categorias|length }}</span>)</button>
+    <button type="button" class="chip" data-filtro="votadas" aria-pressed="false">Votadas (<span id="n-votadas">0</span>)</button>
+  </nav>
+</header>
+
+<form method="post" id="boleta" class="margen pila g24" style="padding-bottom:160px">
   <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% for m in get_flashed_messages() %}<p class="aviso" role="alert" style="margin:0">{{ m }}</p>{% endfor %}
   {% for c in categorias %}
-  <fieldset class="tarjeta">
-    <legend>{{ c.nombre }}</legend>
-    {% for n in c.nominados %}
-    <label class="opcion">
-      <input type="radio" name="c_{{ c.id }}" value="{{ n.id }}" required {% if elegido.get(c.id) == n.id %}checked{% endif %}>
-      {% if n.foto %}<img src="{{ url_for('static', filename='fotos/' + n.foto) }}" alt="">{% endif %}
-      <span>{{ n.nombre }}</span>
-    </label>
-    {% endfor %}
+  <fieldset class="tarjeta pila g16 categoria" style="margin:0;min-width:0">
+    <legend class="pila g4" style="float:left;width:100%;padding:0">
+      <span class="fila-h entre g8">
+        <span class="mono">Categoría {{ '%02d'|format(loop.index) }}</span>
+        <span class="insignia gris estado">Sin voto</span>
+      </span>
+      <span class="titular">{{ c.nombre }}</span>
+      {% if c.descripcion %}<span class="cuerpo">{{ c.descripcion }}</span>{% endif %}
+    </legend>
+    <div class="pila g8" style="clear:both">
+      {% for n in c.nominados %}
+      <label class="opcion">
+        <span class="fila-h g16 min0">
+          <input type="radio" name="c_{{ c.id }}" value="{{ n.id }}" required {% if elegido.get(c.id) == n.id %}checked{% endif %}>
+          {{ avatar(n) }}
+          <span class="pila g4 min0">
+            <span class="titulo-md">{{ n.nombre }}</span>
+            {% if n.descripcion %}<span class="cuerpo">{{ n.descripcion }}</span>{% endif %}
+          </span>
+        </span>
+        {{ icono('radio_button_unchecked', 'marca no') }}{{ icono('check_circle', 'marca si lleno') }}
+      </label>
+      {% endfor %}
+    </div>
   </fieldset>
   {% endfor %}
-  <p class="nota centro">Revisa bien: después de enviar no se puede cambiar.</p>
-  <button>Enviar mi voto</button>
+  <div class="tarjeta pila g8" id="vacio" hidden style="text-align:center;align-items:center;background:var(--bajo)">
+    {{ icono('task_alt') }}
+    <p class="titulo-md" id="vacio-titulo"></p>
+    <p class="cuerpo">Revisa tus selecciones en «Todas» o envía tu boleta abajo.</p>
+  </div>
+
+  <div class="barra-fija"><div>
+    <div class="fila-h entre g16">
+      <span class="mono" id="avance">0 de {{ categorias|length }} categorías votadas</span>
+      <span class="mono" id="porcentaje" style="color:var(--primario)">0%</span>
+    </div>
+    <div class="pista"><div id="relleno" style="width:0%"></div></div>
+    <button class="boton" id="enviar" disabled>{{ icono('how_to_vote') }}<span id="enviar-texto">Elige en las {{ categorias|length }} categorías</span></button>
+  </div></div>
 </form>
+
 <script>
-  document.getElementById('boleta').addEventListener('submit', function (e) {
-    if (!confirm('¿Enviar tu voto? No podrás cambiarlo.')) e.preventDefault();
+(function () {
+  const tarjetas = [...document.querySelectorAll('.categoria')];
+  const total = tarjetas.length;
+  const $ = id => document.getElementById(id);
+  let filtro = 'todas';
+  const votada = t => !!t.querySelector('input:checked');
+
+  function pintar() {
+    let hechas = 0, visibles = 0;
+    for (const t of tarjetas) {
+      const ok = votada(t);
+      if (ok) hechas++;
+      const e = t.querySelector('.estado');
+      e.className = 'insignia estado ' + (ok ? 'verde' : 'gris');
+      e.innerHTML = ok ? '<span class="ms lleno" aria-hidden="true">check_circle</span>Votado' : 'Sin voto';
+      const mostrar = filtro === 'todas' || (filtro === 'votadas') === ok;
+      t.hidden = !mostrar;
+      if (mostrar) visibles++;
+    }
+    const pct = total ? Math.round(100 * hechas / total) : 0;
+    $('n-pendientes').textContent = total - hechas;
+    $('n-votadas').textContent = hechas;
+    $('avance').textContent = hechas + ' de ' + total + ' categorías votadas';
+    $('porcentaje').textContent = pct + '%';
+    $('relleno').style.width = pct + '%';
+    $('enviar').disabled = hechas !== total;
+    $('enviar-texto').textContent = hechas === total ? 'Enviar boleta (' + hechas + '/' + total + ')' : 'Elige en las ' + total + ' categorías';
+    $('vacio').hidden = visibles > 0;
+    $('vacio-titulo').textContent = filtro === 'pendientes' ? 'Ya votaste todas las categorías' : 'Todavía no votaste ninguna categoría';
+  }
+
+  document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
+    filtro = chip.dataset.filtro;
+    document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === chip));
+    pintar();
+  }));
+  $('boleta').addEventListener('change', pintar);
+  $('info-boton').addEventListener('click', e => {
+    $('info').hidden = !$('info').hidden;
+    e.currentTarget.setAttribute('aria-expanded', !$('info').hidden);
   });
+  $('boleta').addEventListener('submit', e => {
+    if (!confirm('¿Enviar tu boleta? No podrás cambiarla.')) e.preventDefault();
+  });
+  pintar();
+})();
 </script>
 {% endblock %}

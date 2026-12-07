@@ -14,10 +14,19 @@ desactiva el control en el panel («Un voto por conexión») o anula el voto que
 El panel muestra la IP de cada voto y cuántos intentos se bloquearon.
 
 ## Editar categorías y nominados
-Desde el panel (`/admin` → «Categorías y nominados»): título del evento, categorías y nominados.
-Los nombres se pueden corregir en cualquier momento; agregar o eliminar solo con la votación cerrada.
+Desde el panel (`/admin` → «Categorías y nominados»): título del evento, categorías, nominados,
+descripciones y foto de cada nominado (JPG, PNG o WebP; se recorta a cuadrado y se reduce sola).
+Los textos y fotos se pueden corregir en cualquier momento; agregar o eliminar solo con la votación cerrada.
 Eliminar una categoría o un nominado borra también sus votos.
 `categorias.json` solo se usa la primera vez que arranca una base vacía.
+
+## Podio
+`/admin/podio` muestra el podio y el desglose por categoría, pensado para proyectar. Requiere la sesión del
+organizador y se actualiza solo cada 5 segundos.
+
+## Diseño
+Colores, tipografías y pantallas vienen del proyecto «RF Awards 2026» de Google Stitch; están en
+`static/estilo.css` y `templates/`. Las fuentes se cargan desde Google Fonts.
 
 ## Despliegue automático (GitHub Actions)
 Cada push a `main` corre las pruebas y, si pasan, copia los archivos al servidor y reconstruye el contenedor.

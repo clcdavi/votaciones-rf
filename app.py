@@ -15,8 +15,9 @@ from functools import wraps
 from zoneinfo import ZoneInfo
 
 import segno
+from PIL import Image, ImageOps
 from flask import (Flask, Response, abort, flash, jsonify, redirect,
-                   render_template, request, session, url_for)
+                   render_template, request, send_from_directory, session, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 SCHEMA = """
@@ -75,7 +76,7 @@ def crear_app(config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE") == "1",
-        MAX_CONTENT_LENGTH=256 * 1024,
+        MAX_CONTENT_LENGTH=15 * 1024 * 1024,
     )
     app.config.update(config or {})
     for clave in ("SECRET_KEY", "ADMIN_PASSWORD", "PHONE_DIGITS"):
@@ -89,7 +90,12 @@ def crear_app(config=None):
     ayuda = ("Con código de área, sin 0 ni 15. Ej.: 11 2345 6789" if argentina
              else f"{largo} dígitos")
 
-    os.makedirs(os.path.dirname(app.config["DATABASE"]), exist_ok=True)
+    FOTOS = os.path.join(os.path.dirname(app.config["DATABASE"]), "fotos")
+    os.makedirs(FOTOS, exist_ok=True)
+
+    @app.template_filter("iniciales")
+    def iniciales(nombre):
+        return "".join(p[0] for p in nombre.split()[:2]).upper()
 
     def conectar():
         con = sqlite3.connect(app.config["DATABASE"], timeout=15, isolation_level=None)
@@ -100,24 +106,25 @@ def crear_app(config=None):
     with closing(conectar()) as con:
         con.execute("PRAGMA journal_mode = WAL")
         con.executescript(SCHEMA)
-        if "ip" not in [c["name"] for c in con.execute("PRAGMA table_info(votantes)")]:
-            con.execute("ALTER TABLE votantes ADD COLUMN ip TEXT")
+        for tabla, columna in (("votantes", "ip"), ("categorias", "descripcion"), ("nominados", "descripcion")):
+            if columna not in [c["name"] for c in con.execute(f"PRAGMA table_info({tabla})")]:
+                con.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} TEXT")
         if not con.execute("SELECT 1 FROM ajustes WHERE clave='sembrado'").fetchone():
             # Primera vez: copia categorias.json a la base. Después se edita desde el panel.
             semilla = cargar_categorias(app.config["CATEGORIAS"])
             con.execute("BEGIN")
             con.execute("INSERT OR IGNORE INTO ajustes VALUES ('titulo', ?)", (semilla["titulo"],))
             for c in semilla["categorias"]:
-                con.execute("INSERT OR IGNORE INTO categorias VALUES (?,?)", (c["id"], c["nombre"]))
-                con.executemany("INSERT OR IGNORE INTO nominados VALUES (?,?,?,?)",
-                                [(c["id"], n["id"], n["nombre"], n.get("foto")) for n in c["nominados"]])
+                con.execute("INSERT OR IGNORE INTO categorias (id, nombre) VALUES (?,?)", (c["id"], c["nombre"]))
+                con.executemany("INSERT OR IGNORE INTO nominados (categoria_id, id, nombre) VALUES (?,?,?)",
+                                [(c["id"], n["id"], n["nombre"]) for n in c["nominados"]])
             con.execute("INSERT INTO ajustes VALUES ('sembrado', '1')")
             con.execute("COMMIT")
 
     def leer_categorias(con):
-        cats = [dict(f) for f in con.execute("SELECT id, nombre FROM categorias ORDER BY rowid")]
+        cats = [dict(f) for f in con.execute("SELECT id, nombre, descripcion FROM categorias ORDER BY rowid")]
         por_categoria = {}
-        for n in con.execute("SELECT categoria_id, id, nombre, foto FROM nominados ORDER BY rowid"):
+        for n in con.execute("SELECT categoria_id, id, nombre, descripcion, foto FROM nominados ORDER BY rowid"):
             por_categoria.setdefault(n["categoria_id"], []).append(dict(n))
         for c in cats:
             c["nominados"] = por_categoria.get(c["id"], [])
@@ -194,7 +201,7 @@ def crear_app(config=None):
         r.headers["X-Content-Type-Options"] = "nosniff"
         r.headers["X-Frame-Options"] = "DENY"
         r.headers["Referrer-Policy"] = "same-origin"
-        if not request.path.startswith("/static"):
+        if not request.path.startswith(("/static", "/foto/")):
             r.headers["Cache-Control"] = "no-store"
         return r
 
@@ -278,11 +285,27 @@ def crear_app(config=None):
                 flash("Este número ya votó.")
                 return redirect(url_for("inicio"))
         session.pop("telefono", None)
+        session["boleta"] = cur.lastrowid
         return redirect(url_for("gracias"))
 
     @app.get("/gracias")
     def gracias():
-        return render_template("gracias.html")
+        boleta, resumen = None, []
+        with closing(conectar()) as con:
+            v = con.execute("SELECT id, creado FROM votantes WHERE id=?", (session.get("boleta"),)).fetchone()
+            if v:
+                boleta = {"numero": f"{v['id']:03d}",
+                          "hora": datetime.fromisoformat(v["creado"]).astimezone(zona).strftime("%H:%M")}
+                resumen = [dict(f) for f in con.execute(
+                    "SELECT c.nombre AS categoria, n.nombre, n.foto FROM votos v "
+                    "JOIN categorias c ON c.id = v.categoria_id "
+                    "JOIN nominados n ON n.categoria_id = v.categoria_id AND n.id = v.nominado_id "
+                    "WHERE v.votante_id = ? ORDER BY c.rowid", (v["id"],))]
+        return render_template("gracias.html", boleta=boleta, resumen=resumen)
+
+    @app.get("/foto/<nombre>")
+    def foto(nombre):
+        return send_from_directory(FOTOS, nombre, max_age=86400)
 
     # ---------- administrador ----------
     intentos = {}
@@ -316,7 +339,7 @@ def crear_app(config=None):
         salida = []
         for c in leer_categorias(con):
             filas = sorted(
-                ({"nombre": n["nombre"], "votos": conteo.get((c["id"], n["id"]), 0)}
+                ({"nombre": n["nombre"], "foto": n["foto"], "votos": conteo.get((c["id"], n["id"]), 0)}
                  for n in c["nominados"]),
                 key=lambda x: -x["votos"])
             total = sum(f["votos"] for f in filas)
@@ -324,7 +347,9 @@ def crear_app(config=None):
             for f in filas:
                 f["pct"] = round(100 * f["votos"] / total) if total else 0
                 f["gana"] = maximo > 0 and f["votos"] == maximo
-            salida.append({"nombre": c["nombre"], "total": total, "nominados": filas,
+                f["lugar"] = 1 + sum(1 for g in filas if g["votos"] > f["votos"])
+            salida.append({"id": c["id"], "nombre": c["nombre"], "descripcion": c["descripcion"] or "",
+                           "total": total, "nominados": filas,
                            "ganadores": [f["nombre"] for f in filas if f["gana"]]})
         return salida
 
@@ -346,6 +371,11 @@ def crear_app(config=None):
             c["votos"] = sum(n["votos"] for n in c["nominados"])
         return render_template("panel.html", url=url, qr=qr, padron=padron, categorias=cats,
                                abierta=estado, limite=limite, editar=request.args.get("editar"))
+
+    @app.get("/admin/podio")
+    @solo_admin
+    def podio():
+        return render_template("podio.html")
 
     @app.get("/admin/datos")
     @solo_admin
@@ -397,6 +427,28 @@ def crear_app(config=None):
         """Nombres enviados, uno por línea, sin espacios sobrantes."""
         return [" ".join(x.split())[:80] for x in request.form.get("nombre", "").splitlines() if x.strip()]
 
+    def descripcion():
+        return " ".join(request.form.get("descripcion", "").split())[:140]
+
+    def guardar_foto(archivo):
+        """Recorta a cuadrado, reduce y guarda como JPG. Devuelve el nombre del archivo."""
+        try:
+            img = ImageOps.exif_transpose(Image.open(archivo.stream)).convert("RGB")
+            img = ImageOps.fit(img, (480, 480), centering=(0.5, 0.35))
+        except Exception:
+            raise ValueError("imagen no válida")
+        nombre = secrets.token_hex(8) + ".jpg"
+        img.save(os.path.join(FOTOS, nombre), "JPEG", quality=82)
+        return nombre
+
+    def borrar_fotos(nombres_archivo):
+        for nombre in nombres_archivo:
+            if nombre:
+                try:
+                    os.remove(os.path.join(FOTOS, os.path.basename(nombre)))
+                except OSError:
+                    pass
+
     def editar(cambio, estructura=False, requiere_nombre=True):
         """Aplica un cambio. Agregar o eliminar (estructura) solo con la votación cerrada."""
         if requiere_nombre and not nombres():
@@ -422,18 +474,19 @@ def crear_app(config=None):
     @solo_admin
     def crear_categoria():
         return editar(lambda con: con.execute(
-            "INSERT INTO categorias VALUES (?,?)", (secrets.token_hex(4), nombres()[0])), True)
+            "INSERT INTO categorias (id, nombre) VALUES (?,?)", (secrets.token_hex(4), nombres()[0])), True)
 
     @app.post("/admin/categoria/<cid>")
     @solo_admin
     def renombrar_categoria(cid):
         return editar(lambda con: con.execute(
-            "UPDATE categorias SET nombre=? WHERE id=?", (nombres()[0], cid)))
+            "UPDATE categorias SET nombre=?, descripcion=? WHERE id=?", (nombres()[0], descripcion(), cid)))
 
     @app.post("/admin/categoria/<cid>/borrar")
     @solo_admin
     def borrar_categoria(cid):
         def cambio(con):
+            borrar_fotos([f[0] for f in con.execute("SELECT foto FROM nominados WHERE categoria_id=?", (cid,))])
             con.execute("DELETE FROM votos WHERE categoria_id=?", (cid,))
             con.execute("DELETE FROM categorias WHERE id=?", (cid,))
         return editar(cambio, True, False)
@@ -450,13 +503,29 @@ def crear_app(config=None):
     @app.post("/admin/nominado/<cid>/<nid>")
     @solo_admin
     def renombrar_nominado(cid, nid):
-        return editar(lambda con: con.execute(
-            "UPDATE nominados SET nombre=? WHERE categoria_id=? AND id=?", (nombres()[0], cid, nid)))
+        archivo, nueva = request.files.get("foto"), None
+        if archivo and archivo.filename:
+            try:
+                nueva = guardar_foto(archivo)
+            except ValueError:
+                flash("No pude leer esa imagen. Usa una foto JPG, PNG o WebP.")
+                return redirect(url_for("panel", editar=1) + "#editar")
+
+        def cambio(con):
+            con.execute("UPDATE nominados SET nombre=?, descripcion=? WHERE categoria_id=? AND id=?",
+                        (nombres()[0], descripcion(), cid, nid))
+            if nueva:
+                borrar_fotos([f[0] for f in con.execute(
+                    "SELECT foto FROM nominados WHERE categoria_id=? AND id=?", (cid, nid))])
+                con.execute("UPDATE nominados SET foto=? WHERE categoria_id=? AND id=?", (nueva, cid, nid))
+        return editar(cambio)
 
     @app.post("/admin/nominado/<cid>/<nid>/borrar")
     @solo_admin
     def borrar_nominado(cid, nid):
         def cambio(con):
+            borrar_fotos([f[0] for f in con.execute(
+                "SELECT foto FROM nominados WHERE categoria_id=? AND id=?", (cid, nid))])
             con.execute("DELETE FROM votos WHERE categoria_id=? AND nominado_id=?", (cid, nid))
             con.execute("DELETE FROM nominados WHERE categoria_id=? AND id=?", (cid, nid))
         return editar(cambio, True, False)

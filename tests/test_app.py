@@ -218,3 +218,38 @@ def test_ip_ocupada_mientras_la_boleta_estaba_abierta(app):
     assert votar(app, "911111111", ip="181.9.9.9").request.path == "/gracias"
     assert "desde esta conexión" in post(lento, "/votar", VOTO, "/votar").get_data(as_text=True)
     assert datos(a)["total"] == 1
+
+
+def test_descripcion_foto_resumen_y_podio(app):
+    import io
+    from PIL import Image
+    a = admin(app)
+    post(a, "/admin/categoria/servidor", {"nombre": "Servidor del año", "descripcion": "Quien más ayudó"}, "/admin")
+    png = io.BytesIO()
+    Image.new("RGB", (900, 600), "purple").save(png, "PNG")
+    png.seek(0)
+    post(a, "/admin/nominado/servidor/ana", {"nombre": "Ana Pérez", "descripcion": "Siempre presente",
+                                             "foto": (png, "ana.png")}, "/admin")
+    cat = datos(a)["categorias"][0]
+    assert cat["descripcion"] == "Quien más ayudó"
+    foto = next(n["foto"] for n in cat["nominados"] if n["nombre"] == "Ana Pérez")
+    r = app.test_client().get(f"/foto/{foto}")
+    assert r.status_code == 200 and Image.open(io.BytesIO(r.data)).size == (480, 480)
+
+    # Un archivo que no es imagen se rechaza y conserva la foto anterior
+    r = post(a, "/admin/nominado/servidor/ana", {"nombre": "Ana Pérez", "foto": (io.BytesIO(b"no soy foto"), "x.jpg")}, "/admin")
+    assert "No pude leer esa imagen" in r.get_data(as_text=True)
+
+    abrir(a)
+    r = votar(app, "999888777")
+    html = r.get_data(as_text=True)
+    assert "Boleta #001" in html and "Ana Pérez" in html and f"/foto/{foto}" in html and "Servidor del año" in html
+    assert "Resumen" not in app.test_client().get("/gracias").get_data(as_text=True)  # otro visitante no ve nada
+
+    assert app.test_client().get("/admin/podio").status_code == 302
+    assert a.get("/admin/podio").status_code == 200
+    assert datos(a)["categorias"][0]["nominados"][0]["lugar"] == 1
+
+    abrir(a, "0")
+    post(a, "/admin/nominado/servidor/ana/borrar", None, "/admin")
+    assert app.test_client().get(f"/foto/{foto}").status_code == 404

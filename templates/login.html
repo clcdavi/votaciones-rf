@@ -1,10 +1,22 @@
 {% extends "base.html" %}
-{% block contenido %}
-<h1>Panel del organizador</h1>
-<form method="post" class="tarjeta">
-  <input type="hidden" name="csrf" value="{{ csrf() }}">
-  <label for="clave">Contraseña</label>
-  <input id="clave" name="clave" type="password" autocomplete="current-password" required>
-  <button>Entrar</button>
-</form>
+{% from "_piezas.html" import icono %}
+{% block pagina %}
+<header class="margen cabecera-votante pila g16">
+  <div class="fila-h g16">
+    <img class="logo" src="{{ url_for('static', filename='logo.jpg') }}" alt="Logo">
+    <span class="insignia lila">Administrador</span>
+  </div>
+  <h1 class="display">{{ titulo }}</h1>
+</header>
+<main class="margen">
+  {% for m in get_flashed_messages() %}<p class="aviso" role="alert">{{ m }}</p>{% endfor %}
+  <form method="post" class="tarjeta pila g16">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <div>
+      <label class="etiqueta-lg" for="clave">Contraseña</label>
+      <input class="campo" id="clave" name="clave" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="boton">Entrar</button>
+  </form>
+</main>
 {% endblock %}

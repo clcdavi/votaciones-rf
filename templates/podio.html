@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% from "_piezas.html" import icono %}
+{% block cuerpo %}
+<header class="cabecera">
+  <div class="ancho">
+    <div class="fila-h g16">
+      <img class="logo" src="{{ url_for('static', filename='logo.jpg') }}" alt="Logo">
+      <div class="pila">
+        <h1 class="titular-lg">{{ titulo }}</h1>
+        <p class="cuerpo" id="subtitulo">Resultados</p>
+      </div>
+    </div>
+    <div class="fila-h g16">
+      <span class="mono" id="boletas"></span>
+      <span class="insignia gris" id="vivo" role="status" style="padding:4px 16px"></span>
+      <a class="boton borde auto chico" href="{{ url_for('panel') }}">{{ icono('arrow_back') }}Panel</a>
+    </div>
+  </div>
+</header>
+
+<main class="ancho" style="gap:32px">
+  <div class="fila-h entre g16" style="flex-wrap:wrap">
+    <nav class="chips" id="pestanas" aria-label="Seleccionar categoría"></nav>
+    <span class="cuerpo" id="descripcion"></span>
+  </div>
+  <section class="pila g32" id="contenido"></section>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  function el(tag, clase, texto) {
+    const e = document.createElement(tag);
+    if (clase) e.className = clase;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+  }
+  function avatar(n) {
+    if (n.foto) { const i = el('img', 'avatar'); i.src = '/foto/' + encodeURIComponent(n.foto); i.alt = ''; return i; }
+    return el('span', 'avatar iniciales', n.nombre.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase());
+  }
+  let datos = null, activa = null;
+
+  function puesto(n, empate) {
+    const primero = n.lugar === 1 && n.votos > 0;
+    const t = el('article', 'tarjeta puesto' + (primero ? ' primero' : ''));
+    const lugar = el('span', 'lugar' + (primero ? '' : ' mono'));
+    if (primero) {
+      const i = el('span', 'ms lleno', 'emoji_events');
+      lugar.append(i, el('span', '', empate ? 'Empate · 1.º lugar' : '1.º lugar'));
+    } else lugar.textContent = n.votos > 0 || n.lugar > 1 ? n.lugar + '.º lugar' : 'Sin votos';
+    const texto = el('div', 'pila g4');
+    texto.append(el('h2', primero ? 'titular-lg' : 'titular-md', n.nombre), el('span', 'mono', `${n.votos} votos · ${n.pct}%`));
+    t.append(lugar, avatar(n), texto);
+    return t;
+  }
+
+  function pintar() {
+    const cats = datos.categorias;
+    if (!cats.some(c => c.id === activa)) activa = cats.length ? cats[0].id : null;
+    $('boletas').textContent = datos.total + (datos.total === 1 ? ' boleta recibida' : ' boletas recibidas');
+    $('vivo').className = 'insignia ' + (datos.abierta ? 'naranja' : 'gris');
+    $('vivo').replaceChildren(...(datos.abierta ? [el('span', 'punto')] : []), datos.abierta ? 'Resultados en vivo' : 'Votación cerrada');
+    $('subtitulo').textContent = datos.abierta ? 'Resultados parciales' : 'Resultados finales';
+    $('pestanas').replaceChildren(...cats.map((c, i) => {
+      const b = el('button', 'chip grande', String(i + 1).padStart(2, '0') + ' · ' + c.nombre);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', c.id === activa);
+      b.onclick = () => { activa = c.id; pintar(); };
+      return b;
+    }));
+    const c = cats.find(x => x.id === activa);
+    if (!c) { $('descripcion').textContent = ''; $('contenido').replaceChildren(el('p', 'cuerpo', 'Todavía no hay categorías.')); return; }
+    $('descripcion').textContent = c.descripcion;
+    const top = c.nominados.slice(0, 3);
+    const empate = c.ganadores.length > 1;
+    // Orden visual 2.º – 1.º – 3.º, como en un podio
+    const orden = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
+    const podio = el('div', 'podio');
+    podio.style.gridTemplateColumns = top.length < 3 ? `repeat(${Math.max(top.length, 1)}, 1fr)` : '';
+    podio.append(...orden.map(n => puesto(n, empate)));
+    const desglose = el('article', 'tarjeta pila g16');
+    desglose.append(el('h3', 'titulo-lg', 'Desglose de votación'));
+    const lista = el('div', 'pila g16');
+    for (const n of c.nominados) {
+      const fila = el('div', 'pila g4' + (n.gana ? ' gana' : ''));
+      const linea = el('div', 'fila-h entre g16');
+      linea.append(el('span', n.gana ? 'titulo-md' : 'cuerpo', n.nombre), el('span', 'mono' + (n.gana ? ' fuerte' : ''), `${n.votos} · ${n.pct}%`));
+      const pista = el('div', 'pista g'), barra = el('div');
+      barra.style.width = n.pct + '%';
+      pista.append(barra);
+      fila.append(linea, pista);
+      lista.append(fila);
+    }
+    desglose.append(lista);
+    $('contenido').replaceChildren(podio, desglose);
+  }
+
+  async function actualizar() {
+    try {
+      const r = await fetch('/admin/datos');
+      if (r.redirected) return location.reload();
+      if (!r.ok) return;
+      datos = await r.json();
+      pintar();
+    } catch (e) {}
+  }
+  actualizar();
+  setInterval(actualizar, 5000);
+</script>
+{% endblock %}
