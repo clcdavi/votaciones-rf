@@ -1,0 +1,73 @@
+name: Pruebas y despliegue
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+
+  desplegar:
+    needs: pruebas
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      DESTINO: votaciones-rf
+    steps:
+      - name: Comprobar secretos
+        id: listo
+        run: |
+          if [ -n "$SSH_HOST" ] && [ -n "$SSH_USER" ] && [ -n "$SSH_PRIVATE_KEY" ]; then
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Faltan los secretos SSH_HOST, SSH_USER o SSH_PRIVATE_KEY: no se desplegó."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.listo.outputs.ok
+      - name: Preparar SSH
+        if: steps.listo.outputs.ok
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          cp .github/known_hosts ~/.ssh/known_hosts
+      - name: Copiar archivos
+        if: steps.listo.outputs.ok
+        run: |
+          rsync -az --delete \
+            --exclude .git --exclude .github --exclude .env --exclude data --exclude tests \
+            -e "ssh -i ~/.ssh/id_deploy" ./ "$SSH_USER@$SSH_HOST:$DESTINO/"
+      - name: Reconstruir y comprobar
+        if: steps.listo.outputs.ok
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "
+            set -e
+            cd $DESTINO
+            test -f .env || { echo 'Falta .env en el servidor'; exit 1; }
+            docker compose up -d --build
+            . ./.env
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              curl -fsS -o /dev/null http://127.0.0.1:\${PORT:-8090}/ && exit 0
+              sleep 2
+            done
+            docker compose logs --tail 40 app
+            exit 1
+          "
