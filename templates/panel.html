@@ -86,11 +86,11 @@
       <section class="pila g8">
         <h2 class="titular-md">Quiénes votaron</h2>
         <details class="acordeon">
-          <summary><span class="titulo-md">Ver lista de números</span>{{ icono('expand_more') }}</summary>
+          <summary><span class="titulo-md">Ver lista de boletas</span>{{ icono('expand_more') }}</summary>
           <div class="dentro">
-            <p class="cuerpo">«Mismo equipo» indica cuántos votos salieron de ese navegador. Anular borra el voto y permite que el número vote otra vez.</p>
+            <p class="cuerpo">«Mismo equipo» indica cuántos votos salieron de ese navegador. Anular borra el voto y permite que esa persona vote otra vez.</p>
             <div class="desplazable"><table>
-              <thead><tr><th>Celular</th><th>Hora</th><th>IP</th><th>Mismo equipo</th><th></th></tr></thead>
+              <thead><tr><th>Boleta</th><th>Hora</th><th>IP</th><th>Mismo equipo</th><th></th></tr></thead>
               <tbody id="votantes"></tbody>
             </table></div>
           </div>
@@ -159,20 +159,6 @@
         </details>
       </section>
 
-      <section class="pila g8">
-        <h2 class="titular-md">Padrón (opcional)</h2>
-        <details class="acordeon">
-          <summary><span class="titulo-md">Limitar quién puede votar ({{ padron|length }} números cargados)</span>{{ icono('expand_more') }}</summary>
-          <div class="dentro">
-            <p class="cuerpo">Un número por línea. Vacío: puede votar cualquiera con el enlace.</p>
-            <form method="post" action="{{ url_for('guardar_padron') }}" class="pila g8" style="margin:0">
-              <input type="hidden" name="csrf" value="{{ csrf() }}">
-              <textarea class="campo" name="numeros" rows="8">{{ padron|join('\n') }}</textarea>
-              <button class="boton auto" style="align-self:flex-start">Guardar padrón</button>
-            </form>
-          </div>
-        </details>
-      </section>
     </div>
 
     <section class="pila g8">
@@ -222,12 +208,12 @@
 
   function pintarVotante(v) {
     const tr = el('tr');
-    tr.append(el('td', 'mono fuerte', v.telefono), el('td', 'mono', v.hora), el('td', 'mono', v.ip), el('td', 'mono', v.equipo));
+    tr.append(el('td', 'mono fuerte', '#' + v.boleta + (v.telefono ? ' · ' + v.telefono : '')), el('td', 'mono', v.hora), el('td', 'mono', v.ip), el('td', 'mono', v.equipo));
     const form = el('form'), campo = el('input'), boton = el('button', 'boton peligro chico', 'Anular');
     form.method = 'post';
     form.action = '/admin/anular/' + v.id;
     campo.type = 'hidden'; campo.name = 'csrf'; campo.value = csrf;
-    form.onsubmit = () => confirm(`¿Anular el voto de ${v.telefono}?`);
+    form.onsubmit = () => confirm(`¿Anular la boleta #${v.boleta}?`);
     form.append(campo, boton);
     const td = el('td'); td.append(form); tr.append(td);
     return tr;
@@ -246,7 +232,6 @@
       $('abierta').value = d.abierta ? '0' : '1';
       $('total').textContent = d.total;
       $('bloqueos').textContent = d.bloqueos;
-      $('participacion').textContent = d.padron ? `de ${d.padron} en el padrón` : 'Boletas registradas en vivo';
       $('categorias').replaceChildren(...(d.categorias.length ? d.categorias.map(pintarCategoria) : [el('p', 'cuerpo', 'Todavía no hay categorías. Agrégalas abajo, en «Categorías y nominados».')]));
       const max = Math.max(1, ...d.horas.map(h => h.votos));
       $('horas').replaceChildren(...(d.horas.length ? d.horas.map(h => {

@@ -1,17 +1,19 @@
 # Votación de premios
 
-El votante abre el link o QR, escribe su celular y vota una sola vez, sin poder cambiarlo.
-El organizador entra a `/admin`.
+El votante abre el link o QR, ve la bienvenida con el trofeo, entra a votar y envía su boleta una sola vez,
+sin poder cambiarla. No se pide celular ni ningún dato. El organizador entra a `/admin`.
 
-## Números de celular (Argentina)
-Se guardan como 10 dígitos: código de área + número, sin 0 ni 15.
-`11 2345-6789`, `011 15 2345-6789` y `+54 9 11 2345-6789` cuentan como el mismo número.
+## Cómo se evita el voto doble
+- **Un voto por dispositivo:** el navegador que ya votó no puede votar otra vez (se salta con modo incógnito).
+- **Un voto por conexión (IP):** activado por defecto; después de un voto, la misma IP no puede votar otra vez.
+  Las operadoras a veces dan la misma IP a varios celulares; si alguien que no votó queda bloqueado,
+  desactiva el control en el panel o anula la boleta que ocupa esa IP.
 
-## Un voto por conexión (IP)
-Activado por defecto: después de un voto, la misma IP no puede votar otra vez.
-Las operadoras a veces dan la misma IP a varios celulares; si alguien que no votó queda bloqueado,
-desactiva el control en el panel («Un voto por conexión») o anula el voto que ocupa esa IP.
-El panel muestra la IP de cada voto y cuántos intentos se bloquearon.
+El panel muestra la IP de cada boleta y cuántos intentos se bloquearon.
+
+## Trofeo 3D
+La portada y el podio muestran una réplica 3D del trofeo girando (`static/trofeo.js`, con three.js desde cdnjs).
+Si el celular no soporta WebGL o no carga la librería, se ve la foto `static/trofeo.jpg`.
 
 ## Editar categorías y nominados
 Desde el panel (`/admin` → «Categorías y nominados»): título del evento, categorías, nominados,
@@ -55,7 +57,7 @@ El puerto debe estar abierto en Oracle: VCN → Security List → regla de entra
 
 ## Antes del evento
 Anula los votos de prueba uno por uno en el panel, o borra toda la base
-(**elimina todos los votos y el padrón**):
+(**elimina todos los votos, categorías y fotos**):
 
     cd ~/votaciones-rf && docker compose down && docker volume rm votaciones-rf_datos && docker compose up -d
 
@@ -69,10 +71,9 @@ Anula los votos de prueba uno por uno en el panel, o borra toda la base
     python3 -m venv .venv
     .venv/bin/pip install -r requirements.txt pytest
     .venv/bin/python -m pytest
-    SECRET_KEY=x ADMIN_PASSWORD=prueba-local PHONE_DIGITS=10 COUNTRY_CODE=54 .venv/bin/flask --app app:crear_app run --port 5055
+    SECRET_KEY=x ADMIN_PASSWORD=prueba-local .venv/bin/flask --app app:crear_app run --port 5055
 
 ## Límites conocidos
-- El número no se verifica: alguien podría escribir números inventados o de otra persona.
-  Para evitarlo, carga el **padrón** en el panel (solo esos números votan) y revisa la columna «Mismo equipo».
+- No se verifica la identidad: quien borre sus cookies y cambie de red puede votar otra vez.
 - El sitio va por HTTP, sin cifrado. Para HTTPS hace falta un dominio y un proxy delante;
   en ese caso agrega `COOKIE_SECURE=1` y `TRUST_PROXY=1` al `.env`.

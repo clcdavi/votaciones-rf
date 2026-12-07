@@ -174,3 +174,13 @@ td form { margin:0; }
   .podio .primero { order:-1; }
 }
 @media (max-width:560px) { .kpis { grid-template-columns:1fr; } .ancho { padding-left:16px; padding-right:16px; } .sangria { margin-left:0; } }
+
+/* Trofeo */
+.vitrina { align-items:center; padding:20px 24px 24px; border-radius:24px; color:var(--sobre-primario); box-shadow:var(--sombra-md);
+  background:radial-gradient(circle at 50% 38%, #8a4a7d 0%, var(--primario-cont) 48%, var(--primario) 100%); }
+.trofeo { position:relative; width:236px; aspect-ratio:0.72; flex:none; }
+.trofeo img, .trofeo canvas { position:absolute; inset:0; width:100%; height:100%; }
+.trofeo img { object-fit:contain; border-radius:16px; }
+.trofeo.vivo img { display:none; }
+.trofeo.chico { width:92px; }
+.trofeo.chico img { border-radius:8px; }

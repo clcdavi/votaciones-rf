@@ -39,6 +39,9 @@
     return el('span', 'avatar iniciales', n.nombre.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase());
   }
   let datos = null, activa = null;
+  // Un solo trofeo 3D que se mueve a la tarjeta del 1.º lugar en cada actualización
+  const trofeo = el('div', 'trofeo chico');
+  trofeo.innerHTML = '<img src="{{ url_for('static', filename='trofeo.jpg') }}" alt="">';
 
   function puesto(n, empate) {
     const primero = n.lugar === 1 && n.votos > 0;
@@ -50,7 +53,14 @@
     } else lugar.textContent = n.votos > 0 || n.lugar > 1 ? n.lugar + '.º lugar' : 'Sin votos';
     const texto = el('div', 'pila g4');
     texto.append(el('h2', primero ? 'titular-lg' : 'titular-md', n.nombre), el('span', 'mono', `${n.votos} votos · ${n.pct}%`));
-    t.append(lugar, avatar(n), texto);
+    if (primero && !puesto.usado) {
+      puesto.usado = true;
+      const fila = el('div', 'fila-h g16');
+      fila.style.justifyContent = 'center';
+      fila.append(trofeo, avatar(n));
+      t.append(lugar, fila, texto);
+      if (window.Trofeo) window.Trofeo.montar(trofeo);
+    } else t.append(lugar, avatar(n), texto);
     return t;
   }
 
@@ -75,6 +85,7 @@
     const empate = c.ganadores.length > 1;
     // Orden visual 2.º – 1.º – 3.º, como en un podio
     const orden = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
+    puesto.usado = false;
     const podio = el('div', 'podio');
     podio.style.gridTemplateColumns = top.length < 3 ? `repeat(${Math.max(top.length, 1)}, 1fr)` : '';
     podio.append(...orden.map(n => puesto(n, empate)));
