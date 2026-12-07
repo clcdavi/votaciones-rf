@@ -174,7 +174,8 @@ def crear_app(config=None):
     def comunes():
         with closing(conectar()) as con:
             fila = con.execute("SELECT valor FROM ajustes WHERE clave='titulo'").fetchone()
-        return {"csrf": token_csrf, "titulo": fila[0] if fila else "Votación"}
+        publica = (app.config["PUBLIC_URL"] or request.url_root).rstrip("/")
+        return {"csrf": token_csrf, "titulo": fila[0] if fila else "Votación", "publica": publica}
 
     @app.before_request
     def verificar_csrf():
@@ -316,7 +317,7 @@ def crear_app(config=None):
     @app.get("/admin")
     @solo_admin
     def panel():
-        url = app.config["PUBLIC_URL"] or url_for("inicio", _external=True)
+        url = (app.config["PUBLIC_URL"] or request.url_root).rstrip("/")
         qr = segno.make(url, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
         with closing(conectar()) as con:
             cats = leer_categorias(con)

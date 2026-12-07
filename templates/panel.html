@@ -166,6 +166,11 @@
       <article class="tarjeta pila g16" style="align-items:center;text-align:center">
         <div class="qr">{{ qr|safe }}</div>
         <a class="mono" href="{{ url }}" style="color:var(--primario);word-break:break-all">{{ url }}</a>
+        {% set mensaje = '🏆 ¡Ya puedes votar en ' ~ titulo ~ '! Entra aquí y elige a tu favorito en cada categoría: ' ~ url %}
+        <div class="pila g8" style="width:100%">
+          <a class="boton" target="_blank" rel="noopener" href="https://wa.me/?text={{ mensaje|urlencode }}">{{ icono('share') }}Compartir por WhatsApp</a>
+          <button type="button" class="boton borde" id="copiar" data-texto="{{ mensaje }}">{{ icono('content_copy') }}<span>Copiar mensaje</span></button>
+        </div>
       </article>
     </section>
   </div>
@@ -247,6 +252,22 @@
       $('actualizado').textContent = 'Sin conexión, reintentando…';
     }
   }
+  $('copiar').onclick = async function () {
+    const texto = this.dataset.texto, etiqueta = this.querySelector('span:last-child');
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch (e) {               // sin HTTPS el navegador no ofrece el portapapeles moderno
+      const t = document.createElement('textarea');
+      t.value = texto;
+      t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.append(t);
+      t.select();
+      document.execCommand('copy');
+      t.remove();
+    }
+    etiqueta.textContent = '¡Copiado!';
+    setTimeout(() => { etiqueta.textContent = 'Copiar mensaje'; }, 2000);
+  };
   document.querySelectorAll('form[data-confirmar]').forEach(f => {
     f.onsubmit = () => confirm(f.dataset.confirmar);
   });

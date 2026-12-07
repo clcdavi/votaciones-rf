@@ -260,3 +260,13 @@ def test_base_anterior_con_celulares_conserva_sus_votos(tmp_path):
     assert votar(app).request.path == "/gracias"
     assert datos(a)["total"] == 2
     assert datos(admin(crear_app(config(tmp_path))))["total"] == 2  # reiniciar no repite la migración
+
+
+def test_vista_previa_y_compartir_por_whatsapp(tmp_path):
+    app = crear_app({**config(tmp_path), "PUBLIC_URL": "http://203.0.113.5:8090/"})
+    portada = app.test_client().get("/").get_data(as_text=True)
+    assert '<meta property="og:image" content="http://203.0.113.5:8090/static/compartir.jpg">' in portada
+    assert app.test_client().get("/static/compartir.jpg").status_code == 200
+    panel = admin(app).get("/admin").get_data(as_text=True)
+    assert "https://wa.me/?text=" in panel and "http%3A//203.0.113.5%3A8090" in panel
+    assert "//203.0.113.5:8090//" not in panel

@@ -15,6 +15,11 @@ El panel muestra la IP de cada boleta y cuántos intentos se bloquearon.
 La portada y el podio muestran la imagen del premio (`static/trofeo.webp`) flotando, con un brillo que la recorre.
 Es solo CSS (`static/estilo.css`): no deforma la imagen ni carga librerías.
 
+## Compartir
+En el panel, bajo el QR, hay un botón **Compartir por WhatsApp** (abre WhatsApp con el mensaje y el link ya escritos)
+y otro para copiar ese mensaje. El link va siempre con `http://` delante: sin eso WhatsApp no lo vuelve tocable.
+La portada lleva etiquetas de vista previa (título, descripción e imagen `static/compartir.jpg`).
+
 ## Editar categorías y nominados
 Desde el panel (`/admin` → «Categorías y nominados»): título del evento, categorías, nominados,
 descripciones y foto de cada nominado (JPG, PNG o WebP; se recorta a cuadrado y se reduce sola).
