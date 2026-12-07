@@ -17,6 +17,15 @@
     </form>
   </div>
   <div class="tarjeta"><small>Personas que votaron</small><b id="total">…</b><span class="nota" id="participacion"></span></div>
+  <div class="tarjeta"><small>Un voto por conexión (IP)</small><b>{{ 'Activado' if limite else 'Desactivado' }}</b>
+    <form method="post" action="{{ url_for('cambiar_limite_ip') }}"
+          data-confirmar="{{ '¿Permitir varios votos desde la misma IP?' if limite else '¿Bloquear un segundo voto desde la misma IP?' }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <input type="hidden" name="activo" value="{{ '0' if limite else '1' }}">
+      <button class="secundario">{{ 'Desactivar' if limite else 'Activar' }}</button>
+    </form>
+    <span class="nota"><span id="bloqueos">0</span> intentos bloqueados</span>
+  </div>
   <div class="tarjeta"><small>Resultados</small>
     <a class="boton secundario" href="{{ url_for('exportar') }}">Descargar CSV</a>
     <span class="nota" id="actualizado"></span>
@@ -33,7 +42,7 @@
 <details class="tarjeta">
   <summary>Ver lista de números</summary>
   <p class="nota">«Mismo equipo» indica cuántos votos salieron de ese navegador. Anular borra el voto y permite que el número vote otra vez.</p>
-  <div class="desplazable"><table><thead><tr><th>Celular</th><th>Hora</th><th>Mismo equipo</th><th></th></tr></thead>
+  <div class="desplazable"><table><thead><tr><th>Celular</th><th>Hora</th><th>IP</th><th>Mismo equipo</th><th></th></tr></thead>
   <tbody id="votantes"></tbody></table></div>
 </details>
 
@@ -141,7 +150,7 @@
 
   function pintarVotante(v) {
     const tr = el('tr');
-    tr.append(el('td', '', v.telefono), el('td', '', v.hora), el('td', '', v.equipo));
+    tr.append(el('td', '', v.telefono), el('td', '', v.hora), el('td', '', v.ip), el('td', '', v.equipo));
     const form = el('form'), campo = el('input'), boton = el('button', 'secundario chico', 'Anular');
     form.method = 'post';
     form.action = '/admin/anular/' + v.id;
@@ -163,6 +172,7 @@
       $('boton-estado').disabled = false;
       $('abierta').value = d.abierta ? '0' : '1';
       $('total').textContent = d.total;
+      $('bloqueos').textContent = d.bloqueos;
       $('participacion').textContent = d.padron ? `de ${d.padron} en el padrón` : '';
       $('categorias').replaceChildren(...d.categorias.map(pintarCategoria));
       const max = Math.max(1, ...d.horas.map(h => h.votos));

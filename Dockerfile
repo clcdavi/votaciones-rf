@@ -9,4 +9,4 @@ RUN useradd -m votos && mkdir data && chown votos data
 USER votos
 EXPOSE 8000
 # Un solo proceso: el límite de intentos del login vive en memoria.
-CMD ["gunicorn", "--workers", "1", "--threads", "16", "--bind", "0.0.0.0:8000", "app:crear_app()"]
+CMD ["gunicorn", "--workers", "1", "--threads", "16", "--bind", "0.0.0.0:8000", "--access-logfile", "-", "app:crear_app()"]

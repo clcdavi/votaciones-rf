@@ -33,8 +33,12 @@ def abrir(a, valor="1"):
     post(a, "/admin/estado", {"abierta": valor}, "/admin")
 
 
-def votar(app, tel, voto=VOTO):
+IPS = iter(range(1, 10**6))
+
+
+def votar(app, tel, voto=VOTO, ip=None):
     c = app.test_client()
+    c.environ_base["REMOTE_ADDR"] = ip or f"10.{next(IPS) // 250}.0.{next(IPS) % 250 + 1}"
     r = post(c, "/ingresar", {"telefono": tel})
     if r.request.path != "/votar":
         return r
@@ -182,3 +186,35 @@ def test_los_cambios_del_panel_sobreviven_al_reinicio(app, tmp_path):
     otra = crear_app({"SECRET_KEY": "s", "ADMIN_PASSWORD": "clave", "PHONE_DIGITS": "9",
                       "DATABASE": str(tmp_path / "v.db"), "TESTING": True})
     assert [c["nombre"] for c in datos(admin(otra))["categorias"]] == ["Joven destacado", "La sonrisa que más contagia"]
+
+
+def test_un_voto_por_ip_y_se_puede_desactivar(app):
+    a = admin(app)
+    abrir(a)
+    assert votar(app, "999888777", ip="181.1.1.1").request.path == "/gracias"
+    r = votar(app, "911111111", ip="181.1.1.1")
+    assert "desde esta conexión" in r.get_data(as_text=True)
+    assert votar(app, "922222222", ip="181.1.1.2").request.path == "/gracias"
+    d = datos(a)
+    assert d["total"] == 2 and d["bloqueos"] == 1 and d["votantes"][0]["ip"] == "181.1.1.2"
+
+    post(a, "/admin/limite-ip", {"activo": "0"}, "/admin")
+    assert votar(app, "911111111", ip="181.1.1.1").request.path == "/gracias"
+
+    # Anular un voto libera esa IP
+    post(a, "/admin/limite-ip", {"activo": "1"}, "/admin")
+    for v in datos(a)["votantes"]:
+        if v["ip"] == "181.1.1.2":
+            post(a, f"/admin/anular/{v['id']}", None, "/admin")
+    assert votar(app, "933333333", ip="181.1.1.2").request.path == "/gracias"
+
+
+def test_ip_ocupada_mientras_la_boleta_estaba_abierta(app):
+    a = admin(app)
+    abrir(a)
+    lento = app.test_client()
+    lento.environ_base["REMOTE_ADDR"] = "181.9.9.9"
+    post(lento, "/ingresar", {"telefono": "999888777"})
+    assert votar(app, "911111111", ip="181.9.9.9").request.path == "/gracias"
+    assert "desde esta conexión" in post(lento, "/votar", VOTO, "/votar").get_data(as_text=True)
+    assert datos(a)["total"] == 1

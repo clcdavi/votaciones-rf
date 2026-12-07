@@ -7,6 +7,12 @@ El organizador entra a `/admin`.
 Se guardan como 10 dígitos: código de área + número, sin 0 ni 15.
 `11 2345-6789`, `011 15 2345-6789` y `+54 9 11 2345-6789` cuentan como el mismo número.
 
+## Un voto por conexión (IP)
+Activado por defecto: después de un voto, la misma IP no puede votar otra vez.
+Las operadoras a veces dan la misma IP a varios celulares; si alguien que no votó queda bloqueado,
+desactiva el control en el panel («Un voto por conexión») o anula el voto que ocupa esa IP.
+El panel muestra la IP de cada voto y cuántos intentos se bloquearon.
+
 ## Editar categorías y nominados
 Desde el panel (`/admin` → «Categorías y nominados»): título del evento, categorías y nominados.
 Los nombres se pueden corregir en cualquier momento; agregar o eliminar solo con la votación cerrada.

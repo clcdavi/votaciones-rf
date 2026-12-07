@@ -35,7 +35,7 @@ button, .boton { display:block; width:100%; font:inherit; font-weight:700; paddi
 .indicadores .tarjeta, .rejilla .tarjeta { margin:0; }
 .indicadores b { display:block; font-size:1.8rem; margin:4px 0 8px; }
 .indicadores small { color:var(--tenue); display:block; }
-.indicadores .boton { margin:10px 0; }
+.indicadores .boton, .indicadores form { margin:10px 0; }
 .ganador { font-weight:700; margin:6px 0 12px; }
 .fila { margin-top:10px; } .gana { font-weight:700; }
 .cab { display:flex; justify-content:space-between; gap:8px; font-size:.92rem; }

@@ -100,6 +100,8 @@ def crear_app(config=None):
     with closing(conectar()) as con:
         con.execute("PRAGMA journal_mode = WAL")
         con.executescript(SCHEMA)
+        if "ip" not in [c["name"] for c in con.execute("PRAGMA table_info(votantes)")]:
+            con.execute("ALTER TABLE votantes ADD COLUMN ip TEXT")
         if not con.execute("SELECT 1 FROM ajustes WHERE clave='sembrado'").fetchone():
             # Primera vez: copia categorias.json a la base. Después se edita desde el panel.
             semilla = cargar_categorias(app.config["CATEGORIAS"])
@@ -151,6 +153,16 @@ def crear_app(config=None):
 
     def ya_voto(con, tel):
         return con.execute("SELECT 1 FROM votantes WHERE telefono=?", (tel,)).fetchone() is not None
+
+    def limite_ip(con):
+        fila = con.execute("SELECT valor FROM ajustes WHERE clave='limite_ip'").fetchone()
+        return not fila or fila[0] == "1"  # activado salvo que el organizador lo apague
+
+    def ip_usada(con):
+        return limite_ip(con) and con.execute(
+            "SELECT 1 FROM votantes WHERE ip=?", (request.remote_addr,)).fetchone() is not None
+
+    AVISO_IP = "Ya se votó desde esta conexión. Si todavía no votaste, avisa al organizador."
 
     def en_padron(con, tel):
         if not con.execute("SELECT 1 FROM padron LIMIT 1").fetchone():
@@ -216,6 +228,11 @@ def crear_app(config=None):
             if not en_padron(con, tel):
                 flash("Este número no está registrado. Habla con el organizador.")
                 return redirect(url_for("inicio"))
+            if ip_usada(con):
+                con.execute("INSERT INTO ajustes VALUES ('bloqueos_ip', '1') "
+                            "ON CONFLICT(clave) DO UPDATE SET valor = valor + 1")
+                flash(AVISO_IP)
+                return redirect(url_for("inicio"))
         session["telefono"] = tel
         return redirect(url_for("votar"))
 
@@ -237,14 +254,20 @@ def crear_app(config=None):
                 if not abierta(con) or not en_padron(con, tel) or not votable(cats):
                     con.execute("ROLLBACK")
                     return redirect(url_for("inicio"))
+                if ya_voto(con, tel):
+                    raise sqlite3.IntegrityError
+                if ip_usada(con):
+                    con.execute("ROLLBACK")
+                    flash(AVISO_IP)
+                    return redirect(url_for("inicio"))
                 elegido = {c["id"]: request.form.get("c_" + c["id"]) for c in cats}
                 if any(elegido[c["id"]] not in {n["id"] for n in c["nominados"]} for c in cats):
                     con.execute("ROLLBACK")
                     flash("Elige un nominado en cada categoría.")
                     return render_template("votar.html", categorias=cats, telefono=tel, elegido=elegido)
                 cur = con.execute(
-                    "INSERT INTO votantes (telefono, dispositivo, creado) VALUES (?,?,?)",
-                    (tel, dispositivo, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+                    "INSERT INTO votantes (telefono, dispositivo, creado, ip) VALUES (?,?,?,?)",
+                    (tel, dispositivo, datetime.now(timezone.utc).isoformat(timespec="seconds"), request.remote_addr))
                 con.executemany(
                     "INSERT INTO votos VALUES (?,?,?)",
                     [(cur.lastrowid, c, n) for c, n in elegido.items()])
@@ -316,12 +339,13 @@ def crear_app(config=None):
             conteo = {(f[0], f[1]): f[2] for f in con.execute(
                 "SELECT categoria_id, nominado_id, COUNT(*) FROM votos GROUP BY 1,2")}
             estado = abierta(con)
+            limite = limite_ip(con)
         for c in cats:
             for n in c["nominados"]:
                 n["votos"] = conteo.get((c["id"], n["id"]), 0)
             c["votos"] = sum(n["votos"] for n in c["nominados"])
         return render_template("panel.html", url=url, qr=qr, padron=padron, categorias=cats,
-                               abierta=estado, editar=request.args.get("editar"))
+                               abierta=estado, limite=limite, editar=request.args.get("editar"))
 
     @app.get("/admin/datos")
     @solo_admin
@@ -332,6 +356,7 @@ def crear_app(config=None):
             res = resultados(con)
             estado = abierta(con)
             padron = con.execute("SELECT COUNT(*) FROM padron").fetchone()[0]
+            bloqueos = con.execute("SELECT valor FROM ajustes WHERE clave='bloqueos_ip'").fetchone()
             con.execute("COMMIT")
         locales = [datetime.fromisoformat(v["creado"]).astimezone(zona) for v in votantes]
         horas = Counter(h.strftime("%Y-%m-%d %H") for h in locales)
@@ -340,9 +365,10 @@ def crear_app(config=None):
             abierta=estado,
             total=len(votantes),
             padron=padron,
+            bloqueos=int(bloqueos[0]) if bloqueos else 0,
             categorias=res,
             horas=[{"etiqueta": f"{k[8:10]}/{k[5:7]} {k[11:]}h", "votos": horas[k]} for k in sorted(horas)],
-            votantes=[{"id": v["id"], "telefono": v["telefono"], "hora": h.strftime("%d/%m %H:%M"),
+            votantes=[{"id": v["id"], "telefono": v["telefono"], "hora": h.strftime("%d/%m %H:%M"), "ip": v["ip"] or "",
                        "equipo": equipos[v["dispositivo"]]} for v, h in zip(votantes, locales)])
 
     @app.post("/admin/estado")
@@ -356,6 +382,14 @@ def crear_app(config=None):
             else:
                 con.execute("INSERT OR REPLACE INTO ajustes VALUES ('abierta', ?)", (valor,))
             con.execute("COMMIT")
+        return redirect(url_for("panel"))
+
+    @app.post("/admin/limite-ip")
+    @solo_admin
+    def cambiar_limite_ip():
+        valor = "1" if request.form.get("activo") == "1" else "0"
+        with closing(conectar()) as con:
+            con.execute("INSERT OR REPLACE INTO ajustes VALUES ('limite_ip', ?)", (valor,))
         return redirect(url_for("panel"))
 
     # ---------- editor de categorías y nominados ----------
