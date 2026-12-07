@@ -270,3 +270,15 @@ def test_vista_previa_y_compartir_por_whatsapp(tmp_path):
     panel = admin(app).get("/admin").get_data(as_text=True)
     assert "https://wa.me/?text=" in panel and "http%3A//203.0.113.5%3A8090" in panel
     assert "//203.0.113.5:8090//" not in panel
+
+
+def test_sin_candado_redirige_a_la_direccion_oficial(tmp_path):
+    app = crear_app({**config(tmp_path), "PUBLIC_URL": "https://votos.example.com", "TRUST_PROXY": True})
+    c = app.test_client()
+    r = c.get("/votar?x=1")
+    assert r.status_code == 302 and r.headers["Location"] == "https://votos.example.com/votar?x=1"
+    assert c.get("/", headers={"X-Forwarded-Proto": "https"}).status_code == 200
+    c.environ_base["REMOTE_ADDR"] = "172.18.0.1"
+    a = admin_https = app.test_client()
+    html = a.get("/admin/login", headers={"X-Forwarded-Proto": "https", "X-Forwarded-For": "181.7.7.7"}).get_data(as_text=True)
+    assert "Contraseña" in html

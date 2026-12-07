@@ -83,7 +83,8 @@ def crear_app(config=None):
         if not app.config[clave]:
             raise RuntimeError(f"Falta la variable de entorno {clave}")
     zona = ZoneInfo(app.config["TIMEZONE"])
-    if os.environ.get("TRUST_PROXY") == "1":  # solo detrás de un proxy propio
+    tras_proxy = os.environ.get("TRUST_PROXY") == "1" or app.config.get("TRUST_PROXY")
+    if tras_proxy:  # solo detrás de un proxy propio (p. ej. Cloudflare)
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     FOTOS = os.path.join(os.path.dirname(app.config["DATABASE"]), "fotos")
@@ -176,6 +177,13 @@ def crear_app(config=None):
             fila = con.execute("SELECT valor FROM ajustes WHERE clave='titulo'").fetchone()
         publica = (app.config["PUBLIC_URL"] or request.url_root).rstrip("/")
         return {"csrf": token_csrf, "titulo": fila[0] if fila else "Votación", "publica": publica}
+
+    @app.before_request
+    def solo_por_la_direccion_publica():
+        # Quien entra sin candado, o por la IP directa, pasa a la dirección https oficial
+        publica = app.config["PUBLIC_URL"].rstrip("/")
+        if tras_proxy and publica.startswith("https://") and not request.is_secure and request.method == "GET":
+            return redirect(publica + request.full_path.rstrip("?"), code=302)
 
     @app.before_request
     def verificar_csrf():

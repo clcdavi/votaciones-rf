@@ -49,16 +49,20 @@ Sin esos secretos, el workflow solo corre las pruebas y avisa que no desplegó.
 `.github/known_hosts` fija la identidad del servidor; si reinstalas el servidor, regenera el archivo con
 `ssh-keyscan -H -t ed25519 IP > .github/known_hosts`.
 
-## Servidor
-La app vive en `~/votaciones-rf` y publica el puerto `8090`.
-El archivo `.env` existe solo en el servidor (ver `.env.example`); el despliegue no lo toca.
-La base de datos está en el volumen Docker `votaciones-rf_datos`.
+## Servidor y dominio
+La dirección pública es `https://votos.pedidosrf.com` (panel en `/admin`).
+- **Cloudflare (zona `pedidosrf.com`):** registro `A votos` con proxy, y una regla de origen que manda ese
+  subdominio al puerto `8090` del servidor. El candado lo pone Cloudflare (modo flexible).
+- **Servidor:** la app vive en `~/votaciones-rf` y publica el puerto `8090`. El `.env` existe solo ahí
+  (ver `.env.example`) y el despliegue no lo toca. Lleva `PUBLIC_URL=https://votos.pedidosrf.com`,
+  `TRUST_PROXY=1` y `COOKIE_SECURE=1`; con eso, quien entra por `http://` o por la IP es enviado al dominio.
+- La base de datos y las fotos están en el volumen Docker `votaciones-rf_datos`.
 
 Ver la contraseña del panel:
 
     grep ADMIN_PASSWORD ~/votaciones-rf/.env
 
-El puerto debe estar abierto en Oracle: VCN → Security List → regla de entrada TCP 8090 desde `0.0.0.0/0`.
+El puerto 8090 debe seguir abierto en Oracle (Security List), porque Cloudflare entra por ahí.
 
 ## Antes del evento
 Anula los votos de prueba uno por uno en el panel, o borra toda la base
@@ -80,5 +84,4 @@ Anula los votos de prueba uno por uno en el panel, o borra toda la base
 
 ## Límites conocidos
 - No se verifica la identidad: quien borre sus cookies y cambie de red puede votar otra vez.
-- El sitio va por HTTP, sin cifrado. Para HTTPS hace falta un dominio y un proxy delante;
-  en ese caso agrega `COOKIE_SECURE=1` y `TRUST_PROXY=1` al `.env`.
+- El tramo entre Cloudflare y el servidor va sin cifrar (modo flexible).
