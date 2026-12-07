@@ -32,6 +32,14 @@ CREATE TABLE IF NOT EXISTS votos (
     nominado_id TEXT NOT NULL,
     PRIMARY KEY (votante_id, categoria_id)
 );
+CREATE TABLE IF NOT EXISTS categorias (id TEXT PRIMARY KEY, nombre TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nominados (
+    categoria_id TEXT NOT NULL REFERENCES categorias(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    nombre TEXT NOT NULL,
+    foto TEXT,
+    PRIMARY KEY (categoria_id, id)
+);
 CREATE TABLE IF NOT EXISTS padron (telefono TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
 """
@@ -75,8 +83,6 @@ def crear_app(config=None):
             raise RuntimeError(f"Falta la variable de entorno {clave}")
     largo = int(app.config["PHONE_DIGITS"])
     zona = ZoneInfo(app.config["TIMEZONE"])
-    datos = cargar_categorias(app.config["CATEGORIAS"])
-    categorias = datos["categorias"]
     if os.environ.get("TRUST_PROXY") == "1":  # solo detrás de un proxy propio
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     argentina = app.config["COUNTRY_CODE"] == "54"
@@ -94,6 +100,29 @@ def crear_app(config=None):
     with closing(conectar()) as con:
         con.execute("PRAGMA journal_mode = WAL")
         con.executescript(SCHEMA)
+        if not con.execute("SELECT 1 FROM ajustes WHERE clave='sembrado'").fetchone():
+            # Primera vez: copia categorias.json a la base. Después se edita desde el panel.
+            semilla = cargar_categorias(app.config["CATEGORIAS"])
+            con.execute("BEGIN")
+            con.execute("INSERT OR IGNORE INTO ajustes VALUES ('titulo', ?)", (semilla["titulo"],))
+            for c in semilla["categorias"]:
+                con.execute("INSERT OR IGNORE INTO categorias VALUES (?,?)", (c["id"], c["nombre"]))
+                con.executemany("INSERT OR IGNORE INTO nominados VALUES (?,?,?,?)",
+                                [(c["id"], n["id"], n["nombre"], n.get("foto")) for n in c["nominados"]])
+            con.execute("INSERT INTO ajustes VALUES ('sembrado', '1')")
+            con.execute("COMMIT")
+
+    def leer_categorias(con):
+        cats = [dict(f) for f in con.execute("SELECT id, nombre FROM categorias ORDER BY rowid")]
+        por_categoria = {}
+        for n in con.execute("SELECT categoria_id, id, nombre, foto FROM nominados ORDER BY rowid"):
+            por_categoria.setdefault(n["categoria_id"], []).append(dict(n))
+        for c in cats:
+            c["nominados"] = por_categoria.get(c["id"], [])
+        return cats
+
+    def votable(cats):
+        return bool(cats) and all(c["nominados"] for c in cats)
 
     def abierta(con):
         fila = con.execute("SELECT valor FROM ajustes WHERE clave='abierta'").fetchone()
@@ -134,7 +163,11 @@ def crear_app(config=None):
             session["csrf"] = secrets.token_urlsafe(24)
         return session["csrf"]
 
-    app.jinja_env.globals.update(csrf=token_csrf, titulo=datos["titulo"])
+    @app.context_processor
+    def comunes():
+        with closing(conectar()) as con:
+            fila = con.execute("SELECT valor FROM ajustes WHERE clave='titulo'").fetchone()
+        return {"csrf": token_csrf, "titulo": fila[0] if fila else "Votación"}
 
     @app.before_request
     def verificar_csrf():
@@ -192,22 +225,23 @@ def crear_app(config=None):
         if not tel:
             return redirect(url_for("inicio"))
         with closing(conectar()) as con:
-            if not abierta(con):
-                return redirect(url_for("inicio"))
             if request.method == "GET":
-                return render_template("votar.html", categorias=categorias, telefono=tel, elegido={})
-
-            elegido = {c["id"]: request.form.get("c_" + c["id"]) for c in categorias}
-            if any(elegido[c["id"]] not in {n["id"] for n in c["nominados"]} for c in categorias):
-                flash("Elige un nominado en cada categoría.")
-                return render_template("votar.html", categorias=categorias, telefono=tel, elegido=elegido)
+                if not abierta(con):
+                    return redirect(url_for("inicio"))
+                return render_template("votar.html", categorias=leer_categorias(con), telefono=tel, elegido={})
 
             dispositivo = session.setdefault("dispositivo", secrets.token_hex(8))
             con.execute("BEGIN IMMEDIATE")
             try:
-                if not abierta(con) or not en_padron(con, tel):
+                cats = leer_categorias(con)
+                if not abierta(con) or not en_padron(con, tel) or not votable(cats):
                     con.execute("ROLLBACK")
                     return redirect(url_for("inicio"))
+                elegido = {c["id"]: request.form.get("c_" + c["id"]) for c in cats}
+                if any(elegido[c["id"]] not in {n["id"] for n in c["nominados"]} for c in cats):
+                    con.execute("ROLLBACK")
+                    flash("Elige un nominado en cada categoría.")
+                    return render_template("votar.html", categorias=cats, telefono=tel, elegido=elegido)
                 cur = con.execute(
                     "INSERT INTO votantes (telefono, dispositivo, creado) VALUES (?,?,?)",
                     (tel, dispositivo, datetime.now(timezone.utc).isoformat(timespec="seconds")))
@@ -257,13 +291,13 @@ def crear_app(config=None):
         conteo = {(f[0], f[1]): f[2] for f in con.execute(
             "SELECT categoria_id, nominado_id, COUNT(*) FROM votos GROUP BY 1,2")}
         salida = []
-        for c in categorias:
+        for c in leer_categorias(con):
             filas = sorted(
                 ({"nombre": n["nombre"], "votos": conteo.get((c["id"], n["id"]), 0)}
                  for n in c["nominados"]),
                 key=lambda x: -x["votos"])
             total = sum(f["votos"] for f in filas)
-            maximo = filas[0]["votos"]
+            maximo = filas[0]["votos"] if filas else 0
             for f in filas:
                 f["pct"] = round(100 * f["votos"] / total) if total else 0
                 f["gana"] = maximo > 0 and f["votos"] == maximo
@@ -278,7 +312,16 @@ def crear_app(config=None):
         qr = segno.make(url, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
         with closing(conectar()) as con:
             padron = [f[0] for f in con.execute("SELECT telefono FROM padron ORDER BY 1")]
-        return render_template("panel.html", url=url, qr=qr, padron=padron)
+            cats = leer_categorias(con)
+            conteo = {(f[0], f[1]): f[2] for f in con.execute(
+                "SELECT categoria_id, nominado_id, COUNT(*) FROM votos GROUP BY 1,2")}
+            estado = abierta(con)
+        for c in cats:
+            for n in c["nominados"]:
+                n["votos"] = conteo.get((c["id"], n["id"]), 0)
+            c["votos"] = sum(n["votos"] for n in c["nominados"])
+        return render_template("panel.html", url=url, qr=qr, padron=padron, categorias=cats,
+                               abierta=estado, editar=request.args.get("editar"))
 
     @app.get("/admin/datos")
     @solo_admin
@@ -307,8 +350,82 @@ def crear_app(config=None):
     def cambiar_estado():
         valor = "1" if request.form.get("abierta") == "1" else "0"
         with closing(conectar()) as con:
-            con.execute("INSERT OR REPLACE INTO ajustes VALUES ('abierta', ?)", (valor,))
+            con.execute("BEGIN IMMEDIATE")
+            if valor == "1" and not votable(leer_categorias(con)):
+                flash("Para abrir, cada categoría necesita al menos un nominado.")
+            else:
+                con.execute("INSERT OR REPLACE INTO ajustes VALUES ('abierta', ?)", (valor,))
+            con.execute("COMMIT")
         return redirect(url_for("panel"))
+
+    # ---------- editor de categorías y nominados ----------
+    def nombres():
+        """Nombres enviados, uno por línea, sin espacios sobrantes."""
+        return [" ".join(x.split())[:80] for x in request.form.get("nombre", "").splitlines() if x.strip()]
+
+    def editar(cambio, estructura=False, requiere_nombre=True):
+        """Aplica un cambio. Agregar o eliminar (estructura) solo con la votación cerrada."""
+        if requiere_nombre and not nombres():
+            flash("Escribe un nombre.")
+        else:
+            with closing(conectar()) as con:
+                con.execute("BEGIN IMMEDIATE")
+                if estructura and abierta(con):
+                    con.execute("ROLLBACK")
+                    flash("Cierra la votación para agregar o eliminar.")
+                else:
+                    cambio(con)
+                    con.execute("COMMIT")
+        return redirect(url_for("panel", editar=1) + "#editar")
+
+    @app.post("/admin/titulo")
+    @solo_admin
+    def guardar_titulo():
+        return editar(lambda con: con.execute(
+            "INSERT OR REPLACE INTO ajustes VALUES ('titulo', ?)", (nombres()[0],)))
+
+    @app.post("/admin/categoria")
+    @solo_admin
+    def crear_categoria():
+        return editar(lambda con: con.execute(
+            "INSERT INTO categorias VALUES (?,?)", (secrets.token_hex(4), nombres()[0])), True)
+
+    @app.post("/admin/categoria/<cid>")
+    @solo_admin
+    def renombrar_categoria(cid):
+        return editar(lambda con: con.execute(
+            "UPDATE categorias SET nombre=? WHERE id=?", (nombres()[0], cid)))
+
+    @app.post("/admin/categoria/<cid>/borrar")
+    @solo_admin
+    def borrar_categoria(cid):
+        def cambio(con):
+            con.execute("DELETE FROM votos WHERE categoria_id=?", (cid,))
+            con.execute("DELETE FROM categorias WHERE id=?", (cid,))
+        return editar(cambio, True, False)
+
+    @app.post("/admin/categoria/<cid>/nominados")
+    @solo_admin
+    def crear_nominados(cid):
+        def cambio(con):
+            if con.execute("SELECT 1 FROM categorias WHERE id=?", (cid,)).fetchone():
+                con.executemany("INSERT INTO nominados (categoria_id, id, nombre) VALUES (?,?,?)",
+                                [(cid, secrets.token_hex(4), n) for n in nombres()])
+        return editar(cambio, True)
+
+    @app.post("/admin/nominado/<cid>/<nid>")
+    @solo_admin
+    def renombrar_nominado(cid, nid):
+        return editar(lambda con: con.execute(
+            "UPDATE nominados SET nombre=? WHERE categoria_id=? AND id=?", (nombres()[0], cid, nid)))
+
+    @app.post("/admin/nominado/<cid>/<nid>/borrar")
+    @solo_admin
+    def borrar_nominado(cid, nid):
+        def cambio(con):
+            con.execute("DELETE FROM votos WHERE categoria_id=? AND nominado_id=?", (cid, nid))
+            con.execute("DELETE FROM nominados WHERE categoria_id=? AND id=?", (cid, nid))
+        return editar(cambio, True, False)
 
     @app.post("/admin/anular/<int:votante_id>")
     @solo_admin

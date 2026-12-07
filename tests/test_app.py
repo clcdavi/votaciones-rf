@@ -132,3 +132,53 @@ def test_argentina_mismo_numero_en_todos_los_formatos(tmp_path):
     assert "ya votó" in votar(app, "2944 123456").get_data(as_text=True)
     assert votar(app, "15 2345 6789").request.path == "/"              # falta código de área
     assert datos(a)["total"] == 3
+
+
+def ids(a):
+    """(categoría, [nominados]) creados desde el panel, leídos de los enlaces del editor."""
+    html = a.get("/admin").get_data(as_text=True)
+    return re.findall(r'action="/admin/nominado/(\w+)/(\w+)"', html)
+
+
+def test_editor_de_categorias_y_nominados(app):
+    a = admin(app)
+    for cid in ("servidor", "joven", "alegria"):
+        post(a, f"/admin/categoria/{cid}/borrar", None, "/admin")
+    assert datos(a)["categorias"] == []
+
+    post(a, "/admin/categoria", {"nombre": "Mejor voz"}, "/admin")
+    abrir(a)
+    assert not datos(a)["abierta"]  # sin nominados no se puede abrir
+    cid = re.search(r'action="/admin/categoria/(\w+)/nominados"', a.get("/admin").get_data(as_text=True)).group(1)
+    post(a, f"/admin/categoria/{cid}/nominados", {"nombre": "  Juan   Paz \n\nLía Sol\n"}, "/admin")
+    (c1, juan), (_, lia) = ids(a)
+    assert [n["nombre"] for n in datos(a)["categorias"][0]["nominados"]] == ["Juan Paz", "Lía Sol"]
+
+    abrir(a)
+    assert votar(app, "999888777", {f"c_{cid}": juan}).request.path == "/gracias"
+    assert votar(app, "911111111", {f"c_{cid}": lia}).request.path == "/gracias"
+
+    # Abierta: se puede renombrar, no agregar ni eliminar
+    post(a, f"/admin/nominado/{cid}/{juan}", {"nombre": "Juan Pablo Paz"}, "/admin")
+    post(a, f"/admin/categoria/{cid}", {"nombre": "Mejor voz 2026"}, "/admin")
+    post(a, f"/admin/nominado/{cid}/{lia}/borrar", None, "/admin")
+    post(a, "/admin/categoria", {"nombre": "Otra"}, "/admin")
+    post(a, "/admin/titulo", {"nombre": "Premios RF"}, "/admin")
+    d = datos(a)
+    assert len(d["categorias"]) == 1 and d["categorias"][0]["nombre"] == "Mejor voz 2026"
+    assert sorted(n["nombre"] for n in d["categorias"][0]["nominados"]) == ["Juan Pablo Paz", "Lía Sol"]
+    assert "Premios RF" in app.test_client().get("/").get_data(as_text=True)
+
+    # Cerrada: eliminar un nominado borra también sus votos
+    abrir(a, "0")
+    post(a, f"/admin/nominado/{cid}/{lia}/borrar", None, "/admin")
+    cat = datos(a)["categorias"][0]
+    assert cat["total"] == 1 and cat["ganadores"] == ["Juan Pablo Paz"]
+
+
+def test_los_cambios_del_panel_sobreviven_al_reinicio(app, tmp_path):
+    a = admin(app)
+    post(a, "/admin/categoria/servidor/borrar", None, "/admin")
+    otra = crear_app({"SECRET_KEY": "s", "ADMIN_PASSWORD": "clave", "PHONE_DIGITS": "9",
+                      "DATABASE": str(tmp_path / "v.db"), "TESTING": True})
+    assert [c["nombre"] for c in datos(admin(otra))["categorias"]] == ["Joven destacado", "La sonrisa que más contagia"]

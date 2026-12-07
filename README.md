@@ -8,9 +8,10 @@ Se guardan como 10 dígitos: código de área + número, sin 0 ni 15.
 `11 2345-6789`, `011 15 2345-6789` y `+54 9 11 2345-6789` cuentan como el mismo número.
 
 ## Editar categorías y nominados
-Edita `categorias.json` y haz push a `main`: se despliega solo.
-Foto opcional por nominado: copia el archivo a `static/fotos/` y agrega `"foto": "ana.jpg"`.
-No cambies los `id` ni la lista de categorías con la votación abierta.
+Desde el panel (`/admin` → «Categorías y nominados»): título del evento, categorías y nominados.
+Los nombres se pueden corregir en cualquier momento; agregar o eliminar solo con la votación cerrada.
+Eliminar una categoría o un nominado borra también sus votos.
+`categorias.json` solo se usa la primera vez que arranca una base vacía.
 
 ## Despliegue automático (GitHub Actions)
 Cada push a `main` corre las pruebas y, si pasan, copia los archivos al servidor y reconstruye el contenedor.

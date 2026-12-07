@@ -37,6 +37,60 @@
   <tbody id="votantes"></tbody></table></div>
 </details>
 
+<h2 id="editar">Categorías y nominados</h2>
+<details class="tarjeta" {% if editar %}open{% endif %}>
+  <summary>Editar ({{ categorias|length }} categorías)</summary>
+  {% if abierta %}<p class="aviso">Con la votación abierta solo puedes corregir nombres. Ciérrala para agregar o eliminar.</p>{% endif %}
+  <form method="post" action="{{ url_for('guardar_titulo') }}" class="linea">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="text" name="nombre" value="{{ titulo }}" maxlength="80" required aria-label="Título del evento">
+    <button class="secundario chico">Guardar título</button>
+  </form>
+  {% for c in categorias %}
+  <div class="bloque">
+    <div class="linea">
+      <form method="post" action="{{ url_for('renombrar_categoria', cid=c.id) }}" class="crece">
+        <input type="hidden" name="csrf" value="{{ csrf() }}">
+        <input type="text" name="nombre" value="{{ c.nombre }}" maxlength="80" required class="fuerte" aria-label="Nombre de la categoría">
+        <button class="secundario chico">Guardar</button>
+      </form>
+      <form method="post" action="{{ url_for('borrar_categoria', cid=c.id) }}"
+            data-confirmar="¿Eliminar la categoría «{{ c.nombre }}» con sus nominados{% if c.votos %} y sus {{ c.votos }} votos{% endif %}? No se puede deshacer.">
+        <input type="hidden" name="csrf" value="{{ csrf() }}">
+        <button class="peligro chico" {% if abierta %}disabled{% endif %}>Eliminar</button>
+      </form>
+    </div>
+    <div class="sangria">
+      {% for n in c.nominados %}
+      <div class="linea">
+        <form method="post" action="{{ url_for('renombrar_nominado', cid=c.id, nid=n.id) }}" class="crece">
+          <input type="hidden" name="csrf" value="{{ csrf() }}">
+          <input type="text" name="nombre" value="{{ n.nombre }}" maxlength="80" required aria-label="Nombre del nominado">
+          <button class="secundario chico">Guardar</button>
+        </form>
+        <form method="post" action="{{ url_for('borrar_nominado', cid=c.id, nid=n.id) }}"
+              data-confirmar="¿Eliminar a «{{ n.nombre }}»{% if n.votos %} y sus {{ n.votos }} votos{% endif %}? No se puede deshacer.">
+          <input type="hidden" name="csrf" value="{{ csrf() }}">
+          <button class="peligro chico" {% if abierta %}disabled{% endif %}>Eliminar</button>
+        </form>
+      </div>
+      {% else %}<p class="nota">Sin nominados todavía.</p>
+      {% endfor %}
+      <form method="post" action="{{ url_for('crear_nominados', cid=c.id) }}" class="linea">
+        <input type="hidden" name="csrf" value="{{ csrf() }}">
+        <textarea name="nombre" rows="2" required placeholder="Nuevos nominados, uno por línea" {% if abierta %}disabled{% endif %}></textarea>
+        <button class="chico" {% if abierta %}disabled{% endif %}>Agregar</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+  <form method="post" action="{{ url_for('crear_categoria') }}" class="linea bloque">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="text" name="nombre" maxlength="80" required placeholder="Nueva categoría" {% if abierta %}disabled{% endif %}>
+    <button class="chico" {% if abierta %}disabled{% endif %}>Agregar categoría</button>
+  </form>
+</details>
+
 <h2>Padrón (opcional)</h2>
 <details class="tarjeta">
   <summary>Limitar quién puede votar ({{ padron|length }} números cargados)</summary>
@@ -125,6 +179,9 @@
       $('actualizado').textContent = 'Sin conexión, reintentando…';
     }
   }
+  document.querySelectorAll('form[data-confirmar]').forEach(f => {
+    f.onsubmit = () => confirm(f.dataset.confirmar);
+  });
   $('form-estado').onsubmit = () => confirm('¿' + $('boton-estado').textContent + '?');
   actualizar();
   setInterval(actualizar, 5000);
