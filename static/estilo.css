@@ -1,0 +1,51 @@
+:root { --fondo:#f6f5f2; --tarjeta:#fff; --texto:#171717; --tenue:#63625e; --linea:#e2e0da;
+        --acento:#2a78d6; --boton:#1f5fae; --pista:#ecebe6; --aviso:#fff1d6; }
+@media (prefers-color-scheme: dark) {
+  :root { --fondo:#111110; --tarjeta:#1a1a19; --texto:#f4f4f2; --tenue:#b0afa8; --linea:#33332f;
+          --acento:#3987e5; --boton:#2a6cc0; --pista:#2a2a27; --aviso:#3d3013; }
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--fondo); color:var(--texto); font:16px/1.45 system-ui, sans-serif; }
+main { margin:0 auto; padding:20px 16px 48px; }
+.angosto { max-width:520px; }
+.ancho { max-width:1000px; }
+h1 { font-size:1.45rem; margin:.2em 0; } h2 { font-size:1.1rem; margin:28px 0 10px; } h3 { margin:0; font-size:1rem; }
+a { color:var(--acento); overflow-wrap:anywhere; }
+.portada, .centro { text-align:center; }
+.trofeo { font-size:3rem; display:block; }
+.tarjeta { background:var(--tarjeta); border:1px solid var(--linea); border-radius:14px; padding:16px; margin:0 0 14px; }
+fieldset.tarjeta { min-width:0; } legend { font-weight:700; float:left; width:100%; margin-bottom:10px; }
+label { font-weight:600; display:block; }
+input[type=tel], input[type=password], textarea { width:100%; font:inherit; font-size:1.15rem; padding:12px; margin:8px 0 12px;
+  border:1px solid var(--linea); border-radius:10px; background:var(--fondo); color:var(--texto); }
+button, .boton { display:block; width:100%; font:inherit; font-weight:700; padding:13px; border:0; border-radius:10px;
+  background:var(--boton); color:#fff; cursor:pointer; text-align:center; text-decoration:none; }
+.secundario { background:var(--pista); color:var(--texto); }
+.chico { padding:4px 10px; font-size:.85rem; width:auto; }
+.nota { color:var(--tenue); font-size:.9rem; }
+.aviso { background:var(--aviso); border-radius:10px; padding:12px; }
+.opcion { clear:both; display:flex; align-items:center; gap:12px; padding:12px; margin-top:8px; font-weight:400;
+  border:2px solid var(--linea); border-radius:10px; cursor:pointer; }
+.opcion:has(input:checked) { border-color:var(--acento); font-weight:700; }
+.opcion input { width:20px; height:20px; accent-color:var(--acento); flex:none; }
+.opcion img { width:52px; height:52px; object-fit:cover; border-radius:50%; }
+.barra { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.barra button { width:auto; padding:8px 14px; }
+.indicadores, .rejilla { display:grid; gap:14px; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); }
+.indicadores .tarjeta, .rejilla .tarjeta { margin:0; }
+.indicadores b { display:block; font-size:1.8rem; margin:4px 0 8px; }
+.indicadores small { color:var(--tenue); display:block; }
+.indicadores .boton { margin:10px 0; }
+.ganador { font-weight:700; margin:6px 0 12px; }
+.fila { margin-top:10px; } .gana { font-weight:700; }
+.cab { display:flex; justify-content:space-between; gap:8px; font-size:.92rem; }
+.pista { background:var(--pista); border-radius:0 4px 4px 0; height:10px; margin-top:3px; }
+.pista .valor { background:var(--acento); height:100%; border-radius:0 4px 4px 0; transition:width .4s; }
+.columnas { display:flex; align-items:flex-end; gap:8px; overflow-x:auto; }
+.columna { display:flex; flex-direction:column; align-items:center; gap:4px; min-width:56px; font-size:.85rem; }
+.columna .valor { width:24px; background:var(--acento); border-radius:4px 4px 0 0; }
+.columna small { color:var(--tenue); white-space:nowrap; }
+summary { cursor:pointer; font-weight:600; }
+.desplazable { overflow:auto; max-height:360px; }
+table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:6px; border-bottom:1px solid var(--linea); }
+.qr svg { max-width:100%; height:auto; }

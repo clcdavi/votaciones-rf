@@ -1,0 +1,350 @@
+"""Votación de premios: un voto por número de celular, sin cambios."""
+import csv
+import hmac
+import io
+import json
+import os
+import re
+import secrets
+import sqlite3
+import time
+from collections import Counter
+from contextlib import closing
+from datetime import datetime, timezone
+from functools import wraps
+from zoneinfo import ZoneInfo
+
+import segno
+from flask import (Flask, Response, abort, flash, jsonify, redirect,
+                   render_template, request, session, url_for)
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS votantes (
+    id INTEGER PRIMARY KEY,
+    telefono TEXT NOT NULL UNIQUE,
+    dispositivo TEXT NOT NULL,
+    creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS votos (
+    votante_id INTEGER NOT NULL REFERENCES votantes(id) ON DELETE CASCADE,
+    categoria_id TEXT NOT NULL,
+    nominado_id TEXT NOT NULL,
+    PRIMARY KEY (votante_id, categoria_id)
+);
+CREATE TABLE IF NOT EXISTS padron (telefono TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+"""
+
+
+def cargar_categorias(ruta):
+    with open(ruta, encoding="utf-8") as f:
+        datos = json.load(f)
+    cats = datos["categorias"]
+    if not cats:
+        raise ValueError("categorias.json no tiene categorías")
+    if len({c["id"] for c in cats}) != len(cats):
+        raise ValueError("Hay ids de categoría repetidos")
+    for c in cats:
+        ids = {n["id"] for n in c["nominados"]}
+        if not ids or len(ids) != len(c["nominados"]):
+            raise ValueError(f"Nominados vacíos o repetidos en '{c['id']}'")
+    return datos
+
+
+def crear_app(config=None):
+    app = Flask(__name__)
+    base = os.path.dirname(os.path.abspath(__file__))
+    app.config.update(
+        SECRET_KEY=os.environ.get("SECRET_KEY"),
+        ADMIN_PASSWORD=os.environ.get("ADMIN_PASSWORD"),
+        PHONE_DIGITS=os.environ.get("PHONE_DIGITS"),
+        COUNTRY_CODE=os.environ.get("COUNTRY_CODE", ""),
+        PUBLIC_URL=os.environ.get("PUBLIC_URL", ""),
+        TIMEZONE=os.environ.get("TIMEZONE", "UTC"),
+        DATABASE=os.environ.get("DATABASE", os.path.join(base, "data", "votos.db")),
+        CATEGORIAS=os.environ.get("CATEGORIAS", os.path.join(base, "categorias.json")),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE") == "1",
+        MAX_CONTENT_LENGTH=256 * 1024,
+    )
+    app.config.update(config or {})
+    for clave in ("SECRET_KEY", "ADMIN_PASSWORD", "PHONE_DIGITS"):
+        if not app.config[clave]:
+            raise RuntimeError(f"Falta la variable de entorno {clave}")
+    largo = int(app.config["PHONE_DIGITS"])
+    zona = ZoneInfo(app.config["TIMEZONE"])
+    datos = cargar_categorias(app.config["CATEGORIAS"])
+    categorias = datos["categorias"]
+    if os.environ.get("TRUST_PROXY") == "1":  # solo detrás de un proxy propio
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    argentina = app.config["COUNTRY_CODE"] == "54"
+    ayuda = ("Con código de área, sin 0 ni 15. Ej.: 11 2345 6789" if argentina
+             else f"{largo} dígitos")
+
+    os.makedirs(os.path.dirname(app.config["DATABASE"]), exist_ok=True)
+
+    def conectar():
+        con = sqlite3.connect(app.config["DATABASE"], timeout=15, isolation_level=None)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys = ON")
+        return con
+
+    with closing(conectar()) as con:
+        con.execute("PRAGMA journal_mode = WAL")
+        con.executescript(SCHEMA)
+
+    def abierta(con):
+        fila = con.execute("SELECT valor FROM ajustes WHERE clave='abierta'").fetchone()
+        return bool(fila) and fila[0] == "1"
+
+    def normalizar(texto):
+        """Devuelve el número nacional o None. '+51 999...' y '999...' son el mismo."""
+        if not re.fullmatch(r"[\d\s()+.\-]+", texto or ""):
+            return None
+        num = re.sub(r"\D", "", texto).lstrip("0")
+        pais = app.config["COUNTRY_CODE"]
+        if pais and len(num) > largo and num.startswith(pais):
+            num = num[len(pais):].lstrip("0")
+        if argentina:
+            # +54 9 11 2345-6789, 011 15 2345-6789 y 11 2345 6789 son el mismo celular
+            if len(num) > largo and num.startswith("9"):
+                num = num[1:].lstrip("0")
+            if len(num) == largo + 2:  # quitar el 15 que va después del código de área
+                for i in ((2,) if num.startswith("11") else (3, 4)):
+                    if num[i:i + 2] == "15":
+                        num = num[:i] + num[i + 2:]
+                        break
+            if not re.match(r"11|[23]", num):  # sin código de área (p. ej. empieza con 15)
+                return None
+        return num if len(num) == largo else None
+
+    def ya_voto(con, tel):
+        return con.execute("SELECT 1 FROM votantes WHERE telefono=?", (tel,)).fetchone() is not None
+
+    def en_padron(con, tel):
+        if not con.execute("SELECT 1 FROM padron LIMIT 1").fetchone():
+            return True  # sin padrón cargado, cualquiera puede votar
+        return con.execute("SELECT 1 FROM padron WHERE telefono=?", (tel,)).fetchone() is not None
+
+    # ---------- seguridad ----------
+    def token_csrf():
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(24)
+        return session["csrf"]
+
+    app.jinja_env.globals.update(csrf=token_csrf, titulo=datos["titulo"])
+
+    @app.before_request
+    def verificar_csrf():
+        if request.method == "POST":
+            enviado = request.form.get("csrf", "")
+            if not hmac.compare_digest(enviado.encode(), session.get("csrf", "-").encode()):
+                flash("La página caducó. Inténtalo de nuevo.")
+                return redirect(request.path if request.path.startswith("/admin") else url_for("inicio"))
+
+    @app.after_request
+    def cabeceras(r):
+        r.headers["X-Content-Type-Options"] = "nosniff"
+        r.headers["X-Frame-Options"] = "DENY"
+        r.headers["Referrer-Policy"] = "same-origin"
+        if not request.path.startswith("/static"):
+            r.headers["Cache-Control"] = "no-store"
+        return r
+
+    def solo_admin(vista):
+        @wraps(vista)
+        def envoltura(*a, **kw):
+            if not session.get("admin"):
+                return redirect(url_for("login"))
+            return vista(*a, **kw)
+        return envoltura
+
+    # ---------- votante ----------
+    @app.get("/")
+    def inicio():
+        with closing(conectar()) as con:
+            estado = abierta(con)
+        return render_template("inicio.html", abierta=estado, ayuda=ayuda)
+
+    @app.post("/ingresar")
+    def ingresar():
+        tel = normalizar(request.form.get("telefono"))
+        if not tel:
+            flash("Revisa tu número de celular. " + ayuda + ".")
+            return redirect(url_for("inicio"))
+        with closing(conectar()) as con:
+            if not abierta(con):
+                return redirect(url_for("inicio"))
+            if ya_voto(con, tel):
+                flash("Este número ya votó.")
+                return redirect(url_for("inicio"))
+            if not en_padron(con, tel):
+                flash("Este número no está registrado. Habla con el organizador.")
+                return redirect(url_for("inicio"))
+        session["telefono"] = tel
+        return redirect(url_for("votar"))
+
+    @app.route("/votar", methods=["GET", "POST"])
+    def votar():
+        tel = session.get("telefono")
+        if not tel:
+            return redirect(url_for("inicio"))
+        with closing(conectar()) as con:
+            if not abierta(con):
+                return redirect(url_for("inicio"))
+            if request.method == "GET":
+                return render_template("votar.html", categorias=categorias, telefono=tel, elegido={})
+
+            elegido = {c["id"]: request.form.get("c_" + c["id"]) for c in categorias}
+            if any(elegido[c["id"]] not in {n["id"] for n in c["nominados"]} for c in categorias):
+                flash("Elige un nominado en cada categoría.")
+                return render_template("votar.html", categorias=categorias, telefono=tel, elegido=elegido)
+
+            dispositivo = session.setdefault("dispositivo", secrets.token_hex(8))
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                if not abierta(con) or not en_padron(con, tel):
+                    con.execute("ROLLBACK")
+                    return redirect(url_for("inicio"))
+                cur = con.execute(
+                    "INSERT INTO votantes (telefono, dispositivo, creado) VALUES (?,?,?)",
+                    (tel, dispositivo, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+                con.executemany(
+                    "INSERT INTO votos VALUES (?,?,?)",
+                    [(cur.lastrowid, c, n) for c, n in elegido.items()])
+                con.execute("COMMIT")
+            except sqlite3.IntegrityError:
+                con.execute("ROLLBACK")
+                session.pop("telefono", None)
+                flash("Este número ya votó.")
+                return redirect(url_for("inicio"))
+        session.pop("telefono", None)
+        return redirect(url_for("gracias"))
+
+    @app.get("/gracias")
+    def gracias():
+        return render_template("gracias.html")
+
+    # ---------- administrador ----------
+    intentos = {}
+
+    @app.route("/admin/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            ahora, ip = time.time(), request.remote_addr
+            recientes = [t for t in intentos.get(ip, []) if ahora - t < 300]
+            if len(recientes) >= 5:
+                flash("Demasiados intentos. Espera 5 minutos.")
+            elif hmac.compare_digest(request.form.get("clave", "").encode(),
+                                     app.config["ADMIN_PASSWORD"].encode()):
+                intentos.pop(ip, None)
+                session.clear()
+                session["admin"] = True
+                return redirect(url_for("panel"))
+            else:
+                intentos[ip] = recientes + [ahora]
+                flash("Contraseña incorrecta.")
+        return render_template("login.html")
+
+    @app.post("/admin/salir")
+    def salir():
+        session.clear()
+        return redirect(url_for("login"))
+
+    def resultados(con):
+        conteo = {(f[0], f[1]): f[2] for f in con.execute(
+            "SELECT categoria_id, nominado_id, COUNT(*) FROM votos GROUP BY 1,2")}
+        salida = []
+        for c in categorias:
+            filas = sorted(
+                ({"nombre": n["nombre"], "votos": conteo.get((c["id"], n["id"]), 0)}
+                 for n in c["nominados"]),
+                key=lambda x: -x["votos"])
+            total = sum(f["votos"] for f in filas)
+            maximo = filas[0]["votos"]
+            for f in filas:
+                f["pct"] = round(100 * f["votos"] / total) if total else 0
+                f["gana"] = maximo > 0 and f["votos"] == maximo
+            salida.append({"nombre": c["nombre"], "total": total, "nominados": filas,
+                           "ganadores": [f["nombre"] for f in filas if f["gana"]]})
+        return salida
+
+    @app.get("/admin")
+    @solo_admin
+    def panel():
+        url = app.config["PUBLIC_URL"] or url_for("inicio", _external=True)
+        qr = segno.make(url, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
+        with closing(conectar()) as con:
+            padron = [f[0] for f in con.execute("SELECT telefono FROM padron ORDER BY 1")]
+        return render_template("panel.html", url=url, qr=qr, padron=padron)
+
+    @app.get("/admin/datos")
+    @solo_admin
+    def datos_en_vivo():
+        with closing(conectar()) as con:
+            con.execute("BEGIN")
+            votantes = con.execute("SELECT * FROM votantes ORDER BY id DESC").fetchall()
+            res = resultados(con)
+            estado = abierta(con)
+            padron = con.execute("SELECT COUNT(*) FROM padron").fetchone()[0]
+            con.execute("COMMIT")
+        locales = [datetime.fromisoformat(v["creado"]).astimezone(zona) for v in votantes]
+        horas = Counter(h.strftime("%Y-%m-%d %H") for h in locales)
+        equipos = Counter(v["dispositivo"] for v in votantes)
+        return jsonify(
+            abierta=estado,
+            total=len(votantes),
+            padron=padron,
+            categorias=res,
+            horas=[{"etiqueta": f"{k[8:10]}/{k[5:7]} {k[11:]}h", "votos": horas[k]} for k in sorted(horas)],
+            votantes=[{"id": v["id"], "telefono": v["telefono"], "hora": h.strftime("%d/%m %H:%M"),
+                       "equipo": equipos[v["dispositivo"]]} for v, h in zip(votantes, locales)])
+
+    @app.post("/admin/estado")
+    @solo_admin
+    def cambiar_estado():
+        valor = "1" if request.form.get("abierta") == "1" else "0"
+        with closing(conectar()) as con:
+            con.execute("INSERT OR REPLACE INTO ajustes VALUES ('abierta', ?)", (valor,))
+        return redirect(url_for("panel"))
+
+    @app.post("/admin/anular/<int:votante_id>")
+    @solo_admin
+    def anular(votante_id):
+        with closing(conectar()) as con:
+            con.execute("DELETE FROM votantes WHERE id=?", (votante_id,))
+        return redirect(url_for("panel"))
+
+    @app.post("/admin/padron")
+    @solo_admin
+    def guardar_padron():
+        lineas = [x.strip() for x in request.form.get("numeros", "").splitlines() if x.strip()]
+        numeros = [normalizar(x) for x in lineas]
+        malos = [x for x, n in zip(lineas, numeros) if not n]
+        if malos:
+            flash("No se guardó. Números no válidos: " + ", ".join(malos[:5]))
+            return redirect(url_for("panel"))
+        with closing(conectar()) as con:
+            con.execute("BEGIN IMMEDIATE")
+            con.execute("DELETE FROM padron")
+            con.executemany("INSERT OR IGNORE INTO padron VALUES (?)", [(n,) for n in numeros])
+            con.execute("COMMIT")
+        flash(f"Padrón guardado: {len(set(numeros))} números.")
+        return redirect(url_for("panel"))
+
+    @app.get("/admin/resultados.csv")
+    @solo_admin
+    def exportar():
+        salida = io.StringIO()
+        w = csv.writer(salida)
+        w.writerow(["categoria", "nominado", "votos", "porcentaje", "ganador"])
+        with closing(conectar()) as con:
+            for c in resultados(con):
+                for n in c["nominados"]:
+                    w.writerow([c["nombre"], n["nombre"], n["votos"], n["pct"], "sí" if n["gana"] else ""])
+        return Response("﻿" + salida.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": "attachment; filename=resultados.csv"})
+
+    return app

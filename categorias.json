@@ -1,0 +1,31 @@
+{
+  "titulo": "Premios de Fin de Año 2026",
+  "categorias": [
+    {
+      "id": "servidor",
+      "nombre": "Servidor del año",
+      "nominados": [
+        {"id": "ana", "nombre": "Ana Pérez"},
+        {"id": "luis", "nombre": "Luis Gómez"},
+        {"id": "marta", "nombre": "Marta Ruiz"}
+      ]
+    },
+    {
+      "id": "joven",
+      "nombre": "Joven destacado",
+      "nominados": [
+        {"id": "sofia", "nombre": "Sofía Torres"},
+        {"id": "diego", "nombre": "Diego Vargas"}
+      ]
+    },
+    {
+      "id": "alegria",
+      "nombre": "La sonrisa que más contagia",
+      "nominados": [
+        {"id": "rosa", "nombre": "Rosa Díaz"},
+        {"id": "pablo", "nombre": "Pablo León"},
+        {"id": "elena", "nombre": "Elena Soto"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>{{ titulo }}</h1>
+<p class="nota">Votando con el número <strong>{{ telefono }}</strong>. <a href="{{ url_for('inicio') }}">No es mi número</a></p>
+<form method="post" id="boleta">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% for c in categorias %}
+  <fieldset class="tarjeta">
+    <legend>{{ c.nombre }}</legend>
+    {% for n in c.nominados %}
+    <label class="opcion">
+      <input type="radio" name="c_{{ c.id }}" value="{{ n.id }}" required {% if elegido.get(c.id) == n.id %}checked{% endif %}>
+      {% if n.foto %}<img src="{{ url_for('static', filename='fotos/' + n.foto) }}" alt="">{% endif %}
+      <span>{{ n.nombre }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% endfor %}
+  <p class="nota centro">Revisa bien: después de enviar no se puede cambiar.</p>
+  <button>Enviar mi voto</button>
+</form>
+<script>
+  document.getElementById('boleta').addEventListener('submit', function (e) {
+    if (!confirm('¿Enviar tu voto? No podrás cambiarlo.')) e.preventDefault();
+  });
+</script>
+{% endblock %}

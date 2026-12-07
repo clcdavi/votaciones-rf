@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block ancho %}ancho{% endblock %}
+{% block contenido %}
+<header class="barra">
+  <h1>{{ titulo }}</h1>
+  <form method="post" action="{{ url_for('salir') }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><button class="secundario">Salir</button>
+  </form>
+</header>
+
+<section class="indicadores">
+  <div class="tarjeta"><small>Estado</small><b id="estado">…</b>
+    <form method="post" action="{{ url_for('cambiar_estado') }}" id="form-estado">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <input type="hidden" name="abierta" id="abierta">
+      <button id="boton-estado" disabled>…</button>
+    </form>
+  </div>
+  <div class="tarjeta"><small>Personas que votaron</small><b id="total">…</b><span class="nota" id="participacion"></span></div>
+  <div class="tarjeta"><small>Resultados</small>
+    <a class="boton secundario" href="{{ url_for('exportar') }}">Descargar CSV</a>
+    <span class="nota" id="actualizado"></span>
+  </div>
+</section>
+
+<h2>Ganadores y votos por categoría</h2>
+<section class="rejilla" id="categorias"></section>
+
+<h2>Votos por hora</h2>
+<section class="tarjeta"><div class="columnas" id="horas"></div></section>
+
+<h2>Quiénes votaron</h2>
+<details class="tarjeta">
+  <summary>Ver lista de números</summary>
+  <p class="nota">«Mismo equipo» indica cuántos votos salieron de ese navegador. Anular borra el voto y permite que el número vote otra vez.</p>
+  <div class="desplazable"><table><thead><tr><th>Celular</th><th>Hora</th><th>Mismo equipo</th><th></th></tr></thead>
+  <tbody id="votantes"></tbody></table></div>
+</details>
+
+<h2>Padrón (opcional)</h2>
+<details class="tarjeta">
+  <summary>Limitar quién puede votar ({{ padron|length }} números cargados)</summary>
+  <p class="nota">Un número por línea. Vacío: puede votar cualquiera.</p>
+  <form method="post" action="{{ url_for('guardar_padron') }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <textarea name="numeros" rows="8">{{ padron|join('\n') }}</textarea>
+    <button>Guardar padrón</button>
+  </form>
+</details>
+
+<h2>QR para compartir</h2>
+<section class="tarjeta centro">
+  <div class="qr">{{ qr|safe }}</div>
+  <p><a href="{{ url }}">{{ url }}</a></p>
+</section>
+
+<script>
+  const csrf = {{ csrf()|tojson }};
+  const $ = id => document.getElementById(id);
+  function el(tag, clase, texto) {
+    const e = document.createElement(tag);
+    if (clase) e.className = clase;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+  }
+
+  function pintarCategoria(c) {
+    const t = el('article', 'tarjeta');
+    t.append(el('h3', '', c.nombre));
+    const quien = c.ganadores.length === 0 ? 'Sin votos todavía'
+      : c.ganadores.length === 1 ? '🏆 ' + c.ganadores[0]
+      : '🤝 Empate: ' + c.ganadores.join(', ');
+    t.append(el('p', 'ganador', quien));
+    for (const n of c.nominados) {
+      const fila = el('div', 'fila' + (n.gana ? ' gana' : ''));
+      fila.title = `${n.nombre}: ${n.votos} votos (${n.pct}%)`;
+      const cab = el('div', 'cab');
+      cab.append(el('span', '', n.nombre), el('span', '', `${n.votos} · ${n.pct}%`));
+      const pista = el('div', 'pista'), barra = el('div', 'valor');
+      barra.style.width = n.pct + '%';
+      pista.append(barra);
+      fila.append(cab, pista);
+      t.append(fila);
+    }
+    return t;
+  }
+
+  function pintarVotante(v) {
+    const tr = el('tr');
+    tr.append(el('td', '', v.telefono), el('td', '', v.hora), el('td', '', v.equipo));
+    const form = el('form'), campo = el('input'), boton = el('button', 'secundario chico', 'Anular');
+    form.method = 'post';
+    form.action = '/admin/anular/' + v.id;
+    campo.type = 'hidden'; campo.name = 'csrf'; campo.value = csrf;
+    form.onsubmit = () => confirm(`¿Anular el voto de ${v.telefono}?`);
+    form.append(campo, boton);
+    const td = el('td'); td.append(form); tr.append(td);
+    return tr;
+  }
+
+  async function actualizar() {
+    try {
+      const r = await fetch('/admin/datos');
+      if (r.redirected) return location.reload();
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      $('estado').textContent = d.abierta ? '🟢 Abierta' : '🔴 Cerrada';
+      $('boton-estado').textContent = d.abierta ? 'Cerrar votación' : 'Abrir votación';
+      $('boton-estado').disabled = false;
+      $('abierta').value = d.abierta ? '0' : '1';
+      $('total').textContent = d.total;
+      $('participacion').textContent = d.padron ? `de ${d.padron} en el padrón` : '';
+      $('categorias').replaceChildren(...d.categorias.map(pintarCategoria));
+      const max = Math.max(1, ...d.horas.map(h => h.votos));
+      $('horas').replaceChildren(...(d.horas.length ? d.horas.map(h => {
+        const col = el('div', 'columna'), barra = el('div', 'valor');
+        col.title = `${h.etiqueta}: ${h.votos} votos`;
+        barra.style.height = (100 * h.votos / max) + 'px';
+        col.append(el('span', '', h.votos), barra, el('small', '', h.etiqueta));
+        return col;
+      }) : [el('p', 'nota', 'Sin votos todavía')]));
+      $('votantes').replaceChildren(...d.votantes.map(pintarVotante));
+      $('actualizado').textContent = 'Actualizado ' + new Date().toLocaleTimeString();
+    } catch (e) {
+      $('actualizado').textContent = 'Sin conexión, reintentando…';
+    }
+  }
+  $('form-estado').onsubmit = () => confirm('¿' + $('boton-estado').textContent + '?');
+  actualizar();
+  setInterval(actualizar, 5000);
+</script>
+{% endblock %}

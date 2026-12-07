@@ -1,0 +1,15 @@
+name: votaciones-rf
+services:
+  app:
+    build: .
+    container_name: votaciones_rf
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - datos:/app/data
+      - ./categorias.json:/app/categorias.json:ro
+      - ./static/fotos:/app/static/fotos:ro
+    ports:
+      - "${PORT:-8090}:8000"
+volumes:
+  datos:
