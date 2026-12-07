@@ -180,7 +180,6 @@ td form { margin:0; }
   background:radial-gradient(circle at 50% 38%, #8a4a7d 0%, var(--primario-cont) 48%, var(--primario) 100%); }
 .trofeo { position:relative; width:236px; aspect-ratio:0.72; flex:none; }
 .trofeo img, .trofeo canvas { position:absolute; inset:0; width:100%; height:100%; }
-.trofeo img { object-fit:contain; border-radius:16px; }
+.trofeo img { object-fit:contain; }
 .trofeo.vivo img { display:none; }
 .trofeo.chico { width:92px; }
-.trofeo.chico img { border-radius:8px; }

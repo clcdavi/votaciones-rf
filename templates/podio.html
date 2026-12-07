@@ -41,7 +41,7 @@
   let datos = null, activa = null;
   // Un solo trofeo 3D que se mueve a la tarjeta del 1.º lugar en cada actualización
   const trofeo = el('div', 'trofeo chico');
-  trofeo.innerHTML = '<img src="{{ url_for('static', filename='trofeo.jpg') }}" alt="">';
+  trofeo.innerHTML = '<img src="{{ url_for('static', filename='trofeo.webp') }}" alt="">';
 
   function puesto(n, empate) {
     const primero = n.lugar === 1 && n.votos > 0;
