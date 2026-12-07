@@ -39,7 +39,7 @@
     return el('span', 'avatar iniciales', n.nombre.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase());
   }
   let datos = null, activa = null;
-  // Un solo trofeo 3D que se mueve a la tarjeta del 1.º lugar en cada actualización
+  // Un solo trofeo que se mueve a la tarjeta del 1.º lugar en cada actualización (así su animación no se reinicia)
   const trofeo = el('div', 'trofeo chico');
   trofeo.innerHTML = '<img src="{{ url_for('static', filename='trofeo.webp') }}" alt="">';
 
@@ -59,7 +59,6 @@
       fila.style.justifyContent = 'center';
       fila.append(trofeo, avatar(n));
       t.append(lugar, fila, texto);
-      if (window.Trofeo) window.Trofeo.montar(trofeo);
     } else t.append(lugar, avatar(n), texto);
     return t;
   }

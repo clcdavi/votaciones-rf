@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alata&family=Instrument+Sans:wght@400;500;600;700&family=Red+Hat+Mono:wght@500&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&icon_names=arrow_back,check_circle,download,emoji_events,expand_more,how_to_vote,info,leaderboard,logout,radio_button_unchecked,task_alt,tips_and_updates,verified&display=block" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}?v=7">
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}?v=8">
 </head>
 <body>
 {% block cuerpo %}
@@ -19,7 +19,5 @@
     {% block pagina %}{% endblock %}
   </div>
 {% endblock %}
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script defer src="{{ url_for('static', filename='trofeo.js') }}?v=8" data-estatico="{{ url_for('static', filename='') }}"></script>
 </body>
 </html>

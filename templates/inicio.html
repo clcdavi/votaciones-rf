@@ -9,8 +9,11 @@
 <main class="margen pila g24" style="flex:1;padding-bottom:32px">
   {% for m in get_flashed_messages() %}<p class="aviso" role="alert" style="margin:0">{{ m }}</p>{% endfor %}
   <section class="vitrina pila g16">
-    <div class="trofeo" data-trofeo>
-      <img src="{{ url_for('static', filename='trofeo.webp') }}" alt="Trofeo dorado de los premios">
+    <div class="trofeo">
+      <img src="{{ url_for('static', filename='trofeo.webp') }}" alt="Trofeo dorado de los premios" width="720" height="960">
+      <i class="destello" style="left:20%;top:9%"></i>
+      <i class="destello" style="left:74%;top:30%;animation-delay:1.3s"></i>
+      <i class="destello" style="left:24%;top:62%;animation-delay:2.4s"></i>
     </div>
     <span class="insignia naranja" style="align-self:center">{{ icono('emoji_events', 'lleno') }}El premio de cada categoría</span>
   </section>

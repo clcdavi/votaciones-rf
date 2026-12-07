@@ -175,11 +175,28 @@ td form { margin:0; }
 }
 @media (max-width:560px) { .kpis { grid-template-columns:1fr; } .ancho { padding-left:16px; padding-right:16px; } .sangria { margin-left:0; } }
 
-/* Trofeo */
-.vitrina { align-items:center; padding:20px 24px 24px; border-radius:24px; color:var(--sobre-primario); box-shadow:var(--sombra-md);
-  background:radial-gradient(circle at 50% 38%, #8a4a7d 0%, var(--primario-cont) 48%, var(--primario) 100%); }
-.trofeo { position:relative; width:236px; aspect-ratio:0.72; flex:none; }
-.trofeo img, .trofeo canvas { position:absolute; inset:0; width:100%; height:100%; }
-.trofeo img { object-fit:contain; }
-.trofeo.vivo img { display:none; }
-.trofeo.chico { width:92px; }
+/* Trofeo: la imagen tal cual, flotando, con un brillo que la recorre */
+.vitrina { align-items:center; padding:20px 24px 24px; border-radius:24px; color:var(--sobre-primario); box-shadow:var(--sombra-md); overflow:hidden;
+  background:radial-gradient(circle at 50% 40%, #8a4a7d 0%, var(--primario-cont) 50%, var(--primario) 100%); }
+.trofeo { position:relative; width:236px; aspect-ratio:3 / 4; flex:none; isolation:isolate; animation:flotar 4.5s ease-in-out infinite; }
+.trofeo img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 14px 14px rgba(0,0,0,.35)); }
+.trofeo::before { content:""; position:absolute; inset:6% 0 18%; z-index:-1; border-radius:50%;
+  background:radial-gradient(closest-side, rgba(253,176,63,.55), rgba(253,128,63,0) 100%); animation:resplandor 4.5s ease-in-out infinite; }
+/* El brillo usa la propia imagen como máscara, así solo se ve sobre el trofeo */
+.trofeo::after { content:""; position:absolute; inset:0; pointer-events:none; mix-blend-mode:screen;
+  background:linear-gradient(105deg, transparent 42%, rgba(255,246,214,.75) 50%, transparent 58%) no-repeat;
+  background-size:300% 100%; animation:brillo 4.5s ease-in-out infinite;
+  -webkit-mask:url(trofeo.webp) center / contain no-repeat; mask:url(trofeo.webp) center / contain no-repeat; }
+.destello { position:absolute; width:14px; height:14px; opacity:0; animation:destello 3.6s ease-in-out infinite;
+  background:radial-gradient(circle, #fff 0 12%, transparent 13%),
+             linear-gradient(#fff, #fff) center / 2px 100% no-repeat, linear-gradient(#fff, #fff) center / 100% 2px no-repeat; }
+.trofeo.chico { width:92px; animation:none; }
+.trofeo.chico img { filter:drop-shadow(0 6px 6px rgba(0,0,0,.35)); }
+@keyframes flotar { 0%, 100% { transform:translateY(4px); } 50% { transform:translateY(-6px); } }
+@keyframes resplandor { 0%, 100% { opacity:.55; transform:scale(.94); } 50% { opacity:1; transform:scale(1.06); } }
+@keyframes brillo { 0%, 35% { background-position:130% 0; } 75%, 100% { background-position:-30% 0; } }
+@keyframes destello { 0%, 60%, 100% { opacity:0; transform:scale(.3) rotate(0deg); } 78% { opacity:1; transform:scale(1) rotate(45deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .trofeo, .trofeo::before, .trofeo::after, .destello { animation:none; }
+  .trofeo::after, .destello { display:none; }
+}

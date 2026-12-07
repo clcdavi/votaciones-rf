@@ -11,11 +11,9 @@ sin poder cambiarla. No se pide celular ni ningún dato. El organizador entra a 
 
 El panel muestra la IP de cada boleta y cuántos intentos se bloquearon.
 
-## Trofeo 3D
-La portada y el podio muestran el trofeo girando (`static/trofeo.js`, con three.js desde cdnjs).
-Está hecho a partir de la imagen del premio: su silueta da la forma y la imagen se proyecta encima
-(`static/trofeo-cuerpo.jpg` y `static/trofeo-medalla.jpg`). Giran la copa grabada y la medalla; el pie queda quieto.
-Si el celular no soporta WebGL o no carga la librería, se ve la imagen `static/trofeo.webp`.
+## Trofeo
+La portada y el podio muestran la imagen del premio (`static/trofeo.webp`) flotando, con un brillo que la recorre.
+Es solo CSS (`static/estilo.css`): no deforma la imagen ni carga librerías.
 
 ## Editar categorías y nominados
 Desde el panel (`/admin` → «Categorías y nominados»): título del evento, categorías, nominados,
