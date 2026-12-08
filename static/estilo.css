@@ -74,6 +74,8 @@ img { display:block; }
 .campo:disabled { opacity:.5; cursor:not-allowed; }
 label.etiqueta-lg { display:block; margin-bottom:8px; }
 .aviso { background:var(--error-cont); color:var(--sobre-error-cont); border-radius:16px; padding:12px 16px; margin:0 0 16px; font-weight:500; }
+.aviso.bien { background:#DDEBCB; color:#1E3700; }
+form.sin-guardar .campo, form.sin-guardar input[type=file] { outline:2px solid var(--secundario-cont); outline-offset:1px; }
 .info { padding:16px; border-radius:16px; background:var(--bajo); border:1px solid var(--borde-suave); display:flex; gap:8px; align-items:flex-start; }
 .info .ms { color:var(--primario); }
 

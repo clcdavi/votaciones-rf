@@ -216,8 +216,9 @@ def test_descripcion_foto_resumen_y_podio(app):
     png = io.BytesIO()
     Image.new("RGB", (900, 600), "purple").save(png, "PNG")
     png.seek(0)
-    post(a, "/admin/nominado/servidor/ana", {"nombre": "Ana Pérez", "descripcion": "Siempre presente",
-                                             "foto": (png, "ana.png")}, "/admin")
+    r = post(a, "/admin/nominado/servidor/ana", {"nombre": "Ana Pérez", "descripcion": "Siempre presente",
+                                                 "foto": (png, "ana.png")}, "/admin")
+    assert "Foto y datos guardados." in r.get_data(as_text=True)
     cat = datos(a)["categorias"][0]
     assert cat["descripcion"] == "Quien más ayudó"
     foto = next(n["foto"] for n in cat["nominados"] if n["nombre"] == "Ana Pérez")
@@ -226,7 +227,8 @@ def test_descripcion_foto_resumen_y_podio(app):
 
     # Un archivo que no es imagen se rechaza y conserva la foto anterior
     r = post(a, "/admin/nominado/servidor/ana", {"nombre": "Ana Pérez", "foto": (io.BytesIO(b"no soy foto"), "x.jpg")}, "/admin")
-    assert "No pude leer esa imagen" in r.get_data(as_text=True)
+    assert "No pude leer la imagen «x.jpg»" in r.get_data(as_text=True)
+    assert next(n["foto"] for n in datos(a)["categorias"][0]["nominados"] if n["nombre"] == "Ana Pérez") == foto
 
     abrir(a)
     html = votar(app).get_data(as_text=True)
@@ -282,3 +284,19 @@ def test_sin_candado_redirige_a_la_direccion_oficial(tmp_path):
     a = admin_https = app.test_client()
     html = a.get("/admin/login", headers={"X-Forwarded-Proto": "https", "X-Forwarded-For": "181.7.7.7"}).get_data(as_text=True)
     assert "Contraseña" in html
+
+
+def test_sesion_vencida_en_el_panel_vuelve_al_login_sin_error(app):
+    c = app.test_client()
+    r = c.post("/admin/nominado/servidor/ana", data={"nombre": "X", "csrf": "viejo"}, follow_redirects=True)
+    assert r.status_code == 200 and r.request.path == "/admin/login"
+
+
+def test_foto_heic_de_iphone(app):
+    pytest.importorskip("pillow_heif")
+    a = admin(app)
+    heic = io.BytesIO()
+    Image.new("RGB", (640, 800), "teal").save(heic, "HEIF")
+    heic.seek(0)
+    post(a, "/admin/nominado/servidor/ana", {"nombre": "Ana Pérez", "foto": (heic, "IMG_0012.HEIC")}, "/admin")
+    assert next(n["foto"] for n in datos(a)["categorias"][0]["nominados"] if n["nombre"] == "Ana Pérez")

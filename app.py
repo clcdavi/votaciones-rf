@@ -16,6 +16,13 @@ from zoneinfo import ZoneInfo
 
 import segno
 from PIL import Image, ImageOps
+
+try:  # fotos HEIC/HEIF de iPhone
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:
+    pass
+Image.MAX_IMAGE_PIXELS = 300_000_000  # cámaras de celular de muy alta resolución
 from flask import (Flask, Response, abort, flash, jsonify, redirect,
                    render_template, request, send_from_directory, session, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -191,7 +198,7 @@ def crear_app(config=None):
             enviado = request.form.get("csrf", "")
             if not hmac.compare_digest(enviado.encode(), session.get("csrf", "-").encode()):
                 flash("La página caducó. Inténtalo de nuevo.")
-                return redirect(request.path if request.path.startswith("/admin") else url_for("inicio"))
+                return redirect(url_for("panel") if request.path.startswith("/admin") else url_for("inicio"))
 
     @app.after_request
     def cabeceras(r):
@@ -401,10 +408,12 @@ def crear_app(config=None):
         try:
             img = ImageOps.exif_transpose(Image.open(archivo.stream)).convert("RGB")
             img = ImageOps.fit(img, (480, 480), centering=(0.5, 0.35))
-        except Exception:
+        except Exception as error:
+            app.logger.warning("Foto rechazada: %r (%s): %s", archivo.filename, archivo.mimetype, error)
             raise ValueError("imagen no válida")
         nombre = secrets.token_hex(8) + ".jpg"
         img.save(os.path.join(FOTOS, nombre), "JPEG", quality=82)
+        app.logger.warning("Foto guardada: %r -> %s", archivo.filename, nombre)
         return nombre
 
     def borrar_fotos(nombres_archivo):
@@ -415,7 +424,7 @@ def crear_app(config=None):
                 except OSError:
                     pass
 
-    def editar(cambio, estructura=False, requiere_nombre=True):
+    def editar(cambio, estructura=False, requiere_nombre=True, hecho="Cambios guardados."):
         """Aplica un cambio. Agregar o eliminar (estructura) solo con la votación cerrada."""
         if requiere_nombre and not nombres():
             flash("Escribe un nombre.")
@@ -428,6 +437,7 @@ def crear_app(config=None):
                 else:
                     cambio(con)
                     con.execute("COMMIT")
+                    flash(hecho, "ok")
         return redirect(url_for("panel", editar=1) + "#editar")
 
     @app.post("/admin/titulo")
@@ -474,7 +484,7 @@ def crear_app(config=None):
             try:
                 nueva = guardar_foto(archivo)
             except ValueError:
-                flash("No pude leer esa imagen. Usa una foto JPG, PNG o WebP.")
+                flash(f"No pude leer la imagen «{archivo.filename}». Usa una foto JPG, PNG, WebP o HEIC. No se guardó nada de esa fila.")
                 return redirect(url_for("panel", editar=1) + "#editar")
 
         def cambio(con):
@@ -484,7 +494,7 @@ def crear_app(config=None):
                 borrar_fotos([f[0] for f in con.execute(
                     "SELECT foto FROM nominados WHERE categoria_id=? AND id=?", (cid, nid))])
                 con.execute("UPDATE nominados SET foto=? WHERE categoria_id=? AND id=?", (nueva, cid, nid))
-        return editar(cambio)
+        return editar(cambio, hecho="Foto y datos guardados." if nueva else "Datos guardados (sin foto nueva).")
 
     @app.post("/admin/nominado/<cid>/<nid>/borrar")
     @solo_admin

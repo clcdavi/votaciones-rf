@@ -18,8 +18,8 @@
 </header>
 
 <main class="ancho">
-  {% with mensajes = get_flashed_messages() %}{% if mensajes %}
-  <div>{% for m in mensajes %}<p class="aviso" role="alert">{{ m }}</p>{% endfor %}</div>
+  {% with mensajes = get_flashed_messages(with_categories=true) %}{% if mensajes %}
+  <div id="mensajes">{% for tipo, m in mensajes %}<p class="aviso {{ 'bien' if tipo == 'ok' }}" role="alert">{{ m }}</p>{% endfor %}</div>
   {% endif %}{% endwith %}
 
   <section class="kpis" aria-label="Estado general y controles">
@@ -131,7 +131,7 @@
                     <input type="hidden" name="csrf" value="{{ csrf() }}">
                     <input class="campo nombre" type="text" name="nombre" value="{{ n.nombre }}" maxlength="80" required aria-label="Nombre del nominado">
                     <input class="campo" type="text" name="descripcion" value="{{ n.descripcion or '' }}" maxlength="140" placeholder="Descripción (opcional)" aria-label="Descripción del nominado">
-                    <input type="file" name="foto" accept="image/jpeg,image/png,image/webp" aria-label="Foto de {{ n.nombre }}">
+                    <input type="file" name="foto" accept="image/*" aria-label="Foto de {{ n.nombre }}">
                     <button class="boton borde chico">Guardar</button>
                   </form>
                   <form method="post" action="{{ url_for('borrar_nominado', cid=c.id, nid=n.id) }}"
@@ -270,6 +270,16 @@
   };
   document.querySelectorAll('form[data-confirmar]').forEach(f => {
     f.onsubmit = () => confirm(f.dataset.confirmar);
+  });
+  // Aviso si se cambió más de una fila sin guardar: cada «Guardar» envía solo su fila
+  const sucias = new Set();
+  document.querySelectorAll('#editar form').forEach(f => {
+    f.addEventListener('input', () => { sucias.add(f); f.classList.add('sin-guardar'); });
+    f.addEventListener('submit', e => {
+      const otras = [...sucias].filter(x => x !== f);
+      if (otras.length && !confirm('Tienes cambios sin guardar en otras ' + otras.length + ' fila(s) y se van a perder. Cada «Guardar» guarda solo su fila. ¿Guardar esta de todos modos?')) e.preventDefault();
+      else { const b = f.querySelector('button'); if (b && f.querySelector('input[type=file]')?.files.length) b.textContent = 'Subiendo…'; }
+    });
   });
   $('form-estado').onsubmit = () => confirm('¿' + $('boton-estado').textContent + '?');
   actualizar();

@@ -22,7 +22,8 @@ La portada lleva etiquetas de vista previa (título, descripción e imagen `stat
 
 ## Editar categorías y nominados
 Desde el panel (`/admin` → «Categorías y nominados»): título del evento, categorías, nominados,
-descripciones y foto de cada nominado (JPG, PNG o WebP; se recorta a cuadrado y se reduce sola).
+descripciones y foto de cada nominado (JPG, PNG, WebP o HEIC; se recorta a cuadrado y se reduce sola).
+Cada botón **Guardar** guarda solo su fila; el panel confirma lo guardado y avisa si quedan otras filas sin guardar.
 Los textos y fotos se pueden corregir en cualquier momento; agregar o eliminar solo con la votación cerrada.
 Eliminar una categoría o un nominado borra también sus votos.
 `categorias.json` solo se usa la primera vez que arranca una base vacía.
