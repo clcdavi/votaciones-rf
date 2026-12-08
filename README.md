@@ -86,3 +86,9 @@ Anula los votos de prueba uno por uno en el panel, o borra toda la base
 ## Límites conocidos
 - No se verifica la identidad: quien borre sus cookies y cambie de red puede votar otra vez.
 - El tramo entre Cloudflare y el servidor va sin cifrar (modo flexible).
+
+## Respaldos y nueva votación
+
+- La app guarda sola un respaldo diario (base + fotos) en `data/respaldos/`, y otro antes de eliminar una categoría o un nominado y antes de empezar una nueva votación. Conserva 14 diarios y 30 del resto.
+- **Descargar respaldo** en el panel baja un `.tar.gz` con `votos.db` y `fotos/`. Para restaurar: detener la app, reemplazar esos dos en el volumen `datos` y volver a iniciarla.
+- **Empezar una nueva votación** (solo con la votación cerrada, escribiendo `NUEVA`) archiva los resultados actuales en «Votaciones anteriores» (podio y CSV) y deja los votos en cero, con las mismas categorías o vacía. El link y el QR no cambian.

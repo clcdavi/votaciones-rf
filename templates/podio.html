@@ -35,7 +35,8 @@
     return e;
   }
   function avatar(n) {
-    if (n.foto) { const i = el('img', 'avatar'); i.src = '/foto/' + encodeURIComponent(n.foto); i.alt = ''; return i; }
+    const sin = () => el('span', 'avatar iniciales', n.nombre.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase());
+    if (n.foto) { const i = el('img', 'avatar'); i.src = '/foto/' + encodeURIComponent(n.foto); i.alt = ''; i.onerror = () => i.replaceWith(sin()); return i; }
     return el('span', 'avatar iniciales', n.nombre.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase());
   }
   let datos = null, activa = null;
@@ -69,7 +70,7 @@
     $('boletas').textContent = datos.total + (datos.total === 1 ? ' boleta recibida' : ' boletas recibidas');
     $('vivo').className = 'insignia ' + (datos.abierta ? 'naranja' : 'gris');
     $('vivo').replaceChildren(...(datos.abierta ? [el('span', 'punto')] : []), datos.abierta ? 'Resultados en vivo' : 'Votación cerrada');
-    $('subtitulo').textContent = datos.abierta ? 'Resultados parciales' : 'Resultados finales';
+    $('subtitulo').textContent = datos.etiqueta || (datos.abierta ? 'Resultados parciales' : 'Resultados finales');
     $('pestanas').replaceChildren(...cats.map((c, i) => {
       const b = el('button', 'chip grande', String(i + 1).padStart(2, '0') + ' · ' + c.nombre);
       b.type = 'button';
@@ -107,7 +108,7 @@
 
   async function actualizar() {
     try {
-      const r = await fetch('/admin/datos');
+      const r = await fetch({{ fuente|tojson }});
       if (r.redirected) return location.reload();
       if (!r.ok) return;
       datos = await r.json();

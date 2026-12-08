@@ -159,6 +159,42 @@
         </details>
       </section>
 
+      <section class="pila g8" id="nueva">
+        <h2 class="titular-md">Respaldos y nueva votación</h2>
+        <article class="tarjeta pila g8">
+          <span class="etiqueta cuerpo">Respaldo de categorías, fotos y votos</span>
+          <p class="cuerpo">Se guarda uno solo cada día y antes de eliminar algo. {% if ultimo %}Último: {{ ultimo }} ({{ respaldos }} guardados).{% endif %}</p>
+          <a class="boton borde" href="{{ url_for('descargar_respaldo') }}">{{ icono('download') }}Descargar respaldo</a>
+        </article>
+        <details class="acordeon">
+          <summary><span class="titulo-md">Empezar una nueva votación</span>{{ icono('expand_more') }}</summary>
+          <div class="dentro">
+            {% if abierta %}<p class="aviso" style="margin:0">Cierra la votación actual para poder empezar una nueva.</p>{% endif %}
+            <p class="cuerpo">La votación actual se archiva con sus resultados y todos pueden votar otra vez. El link y el QR no cambian.</p>
+            <form method="post" action="{{ url_for('nueva_votacion') }}" class="pila g8"
+                  data-confirmar="¿Empezar una nueva votación? Los votos actuales pasan a «Votaciones anteriores».">
+              <input type="hidden" name="csrf" value="{{ csrf() }}">
+              <label class="cuerpo"><input type="radio" name="modo" value="mismas" checked> Mismas categorías, nominados y fotos, con los votos en cero</label>
+              <label class="cuerpo"><input type="radio" name="modo" value="vacia"> Empezar vacía (quita las categorías y nominados actuales)</label>
+              <input class="campo" type="text" name="confirmar" required autocomplete="off" placeholder="Escribe NUEVA para confirmar" aria-label="Escribe NUEVA para confirmar" {% if abierta %}disabled{% endif %}>
+              <button class="boton peligro" {% if abierta %}disabled{% endif %}>Empezar nueva votación</button>
+            </form>
+          </div>
+        </details>
+        {% if anteriores %}
+        <article class="tarjeta pila g8">
+          <span class="etiqueta cuerpo">Votaciones anteriores</span>
+          {% for a in anteriores %}
+          <div class="linea">
+            <span class="cuerpo crece">{{ a.titulo }} · {{ a.fecha }} · {{ a.total }} boletas</span>
+            <a class="boton borde chico" href="{{ url_for('podio_anterior', aid=a.id) }}">Podio</a>
+            <a class="boton borde chico" href="{{ url_for('exportar_anterior', aid=a.id) }}">CSV</a>
+          </div>
+          {% endfor %}
+        </article>
+        {% endif %}
+      </section>
+
     </div>
 
     <section class="pila g8">

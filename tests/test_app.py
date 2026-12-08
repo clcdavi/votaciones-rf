@@ -300,3 +300,81 @@ def test_foto_heic_de_iphone(app):
     heic.seek(0)
     post(a, "/admin/nominado/servidor/ana", {"nombre": "Ana Pérez", "foto": (heic, "IMG_0012.HEIC")}, "/admin")
     assert next(n["foto"] for n in datos(a)["categorias"][0]["nominados"] if n["nombre"] == "Ana Pérez")
+
+
+def test_nueva_votacion_conserva_nominados_y_fotos(app, tmp_path):
+    a = admin(app)
+    cats = datos(a)["categorias"]
+    con = sqlite3.connect(tmp_path / "v.db")
+    cid, nid = con.execute("SELECT categoria_id, id FROM nominados LIMIT 1").fetchone()
+    img = io.BytesIO()
+    Image.new("RGB", (600, 800), "red").save(img, "JPEG")
+    img.seek(0)
+    post(a, f"/admin/nominado/{cid}/{nid}", {"nombre": "Ana", "foto": (img, "a.jpg")}, "/admin")
+    foto = con.execute("SELECT foto FROM nominados WHERE categoria_id=? AND id=?", (cid, nid)).fetchone()[0]
+    antes = con.execute("SELECT categoria_id, id, nombre, foto FROM nominados ORDER BY 1,2").fetchall()
+    abrir(a)
+    celular = visitante(app)
+    votar(app, c=celular)
+    votar(app)
+
+    # con la votación abierta, o sin la palabra, no pasa nada
+    assert "Cierra la votación" in post(a, "/admin/nueva-votacion", {"modo": "mismas", "confirmar": "NUEVA"}, "/admin").get_data(as_text=True)
+    abrir(a, "0")
+    assert "escribe la palabra NUEVA" in post(a, "/admin/nueva-votacion", {"modo": "mismas", "confirmar": "si"}, "/admin").get_data(as_text=True)
+    assert datos(a)["total"] == 2
+
+    r = post(a, "/admin/nueva-votacion", {"modo": "mismas", "confirmar": "nueva"}, "/admin").get_data(as_text=True)
+    assert "Votación anterior archivada" in r and "Votaciones anteriores" in r
+    assert datos(a)["total"] == 0
+    assert con.execute("SELECT categoria_id, id, nombre, foto FROM nominados ORDER BY 1,2").fetchall() == antes
+    assert (tmp_path / "fotos" / foto).exists()
+    assert len(datos(a)["categorias"]) == len(cats)
+
+    viejo = a.get("/admin/anteriores/1/datos").get_json()
+    assert viejo["total"] == 2 and sum(n["votos"] for n in viejo["categorias"][0]["nominados"]) == 2
+    assert a.get("/admin/anteriores/1").status_code == 200
+    assert "ana" in a.get("/admin/anteriores/1/resultados.csv").get_data(as_text=True).lower()
+    assert a.get("/admin/anteriores/9").status_code == 404
+    assert app.test_client().get("/admin/anteriores/1/datos").status_code == 302
+
+    # el mismo celular vota de nuevo y no ve la boleta vieja
+    abrir(a)
+    assert "Boleta" not in celular.get("/gracias").get_data(as_text=True) or "#001" not in celular.get("/gracias").get_data(as_text=True)
+    votar(app, c=celular)
+    assert datos(a)["total"] == 1
+
+
+def test_nueva_votacion_vacia_y_respaldos(app, tmp_path):
+    import tarfile
+    a = admin(app)
+    abrir(a)
+    votar(app)
+    abrir(a, "0")
+    r = a.get("/admin/respaldo")
+    assert r.status_code == 200
+    nombres = tarfile.open(fileobj=io.BytesIO(r.data)).getnames()
+    assert any(n.endswith("/votos.db") for n in nombres) and any(n.endswith("/fotos") for n in nombres)
+
+    post(a, "/admin/nueva-votacion", {"modo": "vacia", "confirmar": "NUEVA"}, "/admin")
+    d = datos(a)
+    assert d["total"] == 0 and d["categorias"] == []
+    assert len(a.get("/admin/anteriores/1/datos").get_json()["categorias"]) == 3
+    # quedó un respaldo previo con los datos completos
+    previo = [f for f in os.listdir(tmp_path / "respaldos") if "antes-de-nueva" in f]
+    assert len(previo) == 1
+    with tarfile.open(tmp_path / "respaldos" / previo[0]) as t:
+        t.extractall(tmp_path / "x")
+    copia = sqlite3.connect(next((tmp_path / "x").glob("*/votos.db")))
+    assert copia.execute("SELECT COUNT(*) FROM categorias").fetchone()[0] == 3
+    assert copia.execute("SELECT COUNT(*) FROM votantes").fetchone()[0] == 1
+
+
+def test_respaldo_antes_de_eliminar(app, tmp_path):
+    a = admin(app)
+    con = sqlite3.connect(tmp_path / "v.db")
+    cid = con.execute("SELECT id FROM categorias LIMIT 1").fetchone()[0]
+    post(a, f"/admin/categoria/{cid}/borrar", {}, "/admin")
+    assert len(datos(a)["categorias"]) == 2
+    assert len([f for f in os.listdir(tmp_path / "respaldos") if "antes-de-borrar" in f]) == 1
+    assert app.test_client().get("/admin/respaldo").status_code == 302

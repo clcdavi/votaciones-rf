@@ -7,10 +7,12 @@ import os
 import re
 import secrets
 import sqlite3
+import tarfile
+import threading
 import time
 from collections import Counter
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from zoneinfo import ZoneInfo
 
@@ -24,7 +26,7 @@ except ImportError:
     pass
 Image.MAX_IMAGE_PIXELS = 300_000_000  # cámaras de celular de muy alta resolución
 from flask import (Flask, Response, abort, flash, jsonify, redirect,
-                   render_template, request, send_from_directory, session, url_for)
+                   render_template, request, send_file, send_from_directory, session, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 SCHEMA = """
@@ -50,6 +52,13 @@ CREATE TABLE IF NOT EXISTS nominados (
 );
 CREATE TABLE IF NOT EXISTS padron (telefono TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS archivo (
+    id INTEGER PRIMARY KEY,
+    titulo TEXT NOT NULL,
+    archivada TEXT NOT NULL,
+    total INTEGER NOT NULL,
+    datos TEXT NOT NULL
+);
 """
 
 
@@ -96,6 +105,8 @@ def crear_app(config=None):
 
     FOTOS = os.path.join(os.path.dirname(app.config["DATABASE"]), "fotos")
     os.makedirs(FOTOS, exist_ok=True)
+    RESPALDOS = os.path.join(os.path.dirname(app.config["DATABASE"]), "respaldos")
+    os.makedirs(RESPALDOS, exist_ok=True)
 
     @app.template_filter("iniciales")
     def iniciales(nombre):
@@ -268,7 +279,8 @@ def crear_app(config=None):
     def gracias():
         boleta, resumen = None, []
         with closing(conectar()) as con:
-            v = con.execute("SELECT id, creado FROM votantes WHERE id=?", (session.get("boleta"),)).fetchone()
+            v = con.execute("SELECT id, creado FROM votantes WHERE id=? AND dispositivo=?",
+                            (session.get("boleta"), session.get("dispositivo"))).fetchone()
             if v:
                 boleta = {"numero": f"{v['id']:03d}",
                           "hora": datetime.fromisoformat(v["creado"]).astimezone(zona).strftime("%H:%M")}
@@ -340,17 +352,20 @@ def crear_app(config=None):
                 "SELECT categoria_id, nominado_id, COUNT(*) FROM votos GROUP BY 1,2")}
             estado = abierta(con)
             limite = limite_ip(con)
+            anteriores = [{"id": f["id"], "titulo": f["titulo"], "total": f["total"], "fecha": fecha_local(f["archivada"])}
+                          for f in con.execute("SELECT id, titulo, archivada, total FROM archivo ORDER BY id DESC")]
         for c in cats:
             for n in c["nominados"]:
                 n["votos"] = conteo.get((c["id"], n["id"]), 0)
             c["votos"] = sum(n["votos"] for n in c["nominados"])
-        return render_template("panel.html", url=url, qr=qr, categorias=cats,
+        return render_template("panel.html", url=url, qr=qr, categorias=cats, anteriores=anteriores,
+                               respaldos=len(lista_respaldos()), ultimo=ultimo_respaldo(),
                                abierta=estado, limite=limite, editar=request.args.get("editar"))
 
     @app.get("/admin/podio")
     @solo_admin
     def podio():
-        return render_template("podio.html")
+        return render_template("podio.html", fuente=url_for("datos_en_vivo"))
 
     @app.get("/admin/datos")
     @solo_admin
@@ -462,6 +477,7 @@ def crear_app(config=None):
     @solo_admin
     def borrar_categoria(cid):
         def cambio(con):
+            respaldar("antes-de-borrar")
             borrar_fotos([f[0] for f in con.execute("SELECT foto FROM nominados WHERE categoria_id=?", (cid,))])
             con.execute("DELETE FROM votos WHERE categoria_id=?", (cid,))
             con.execute("DELETE FROM categorias WHERE id=?", (cid,))
@@ -500,6 +516,7 @@ def crear_app(config=None):
     @solo_admin
     def borrar_nominado(cid, nid):
         def cambio(con):
+            respaldar("antes-de-borrar")
             borrar_fotos([f[0] for f in con.execute(
                 "SELECT foto FROM nominados WHERE categoria_id=? AND id=?", (cid, nid))])
             con.execute("DELETE FROM votos WHERE categoria_id=? AND nominado_id=?", (cid, nid))
@@ -516,14 +533,134 @@ def crear_app(config=None):
     @app.get("/admin/resultados.csv")
     @solo_admin
     def exportar():
+        with closing(conectar()) as con:
+            return en_csv(resultados(con), "resultados.csv")
+
+    def en_csv(categorias, archivo):
         salida = io.StringIO()
         w = csv.writer(salida)
         w.writerow(["categoria", "nominado", "votos", "porcentaje", "ganador"])
-        with closing(conectar()) as con:
-            for c in resultados(con):
-                for n in c["nominados"]:
-                    w.writerow([c["nombre"], n["nombre"], n["votos"], n["pct"], "sí" if n["gana"] else ""])
+        for c in categorias:
+            for n in c["nominados"]:
+                w.writerow([c["nombre"], n["nombre"], n["votos"], n["pct"], "sí" if n["gana"] else ""])
         return Response("﻿" + salida.getvalue(), mimetype="text/csv",
-                        headers={"Content-Disposition": "attachment; filename=resultados.csv"})
+                        headers={"Content-Disposition": f"attachment; filename={archivo}"})
+
+    # ---------- respaldos ----------
+    def fecha_local(iso):
+        return datetime.fromisoformat(iso).astimezone(zona).strftime("%d/%m/%Y %H:%M")
+
+    def lista_respaldos():
+        return sorted(f for f in os.listdir(RESPALDOS) if f.endswith(".tar.gz"))
+
+    def ultimo_respaldo():
+        lista = lista_respaldos()
+        if not lista:
+            return ""
+        return datetime.fromtimestamp(os.path.getmtime(os.path.join(RESPALDOS, lista[-1])), zona).strftime("%d/%m %H:%M")
+
+    candado = threading.Lock()
+
+    def respaldar(motivo):
+        """Copia la base y las fotos a un .tar.gz. Devuelve su ruta. Nunca borra datos vivos."""
+        with candado:
+            nombre = f"{datetime.now(zona):%Y%m%d-%H%M%S}-{motivo}-{secrets.token_hex(2)}"
+            copia = os.path.join(RESPALDOS, nombre + ".db")
+            with closing(sqlite3.connect(app.config["DATABASE"], timeout=15)) as origen, \
+                    closing(sqlite3.connect(copia)) as destino:
+                origen.backup(destino)
+            ruta = os.path.join(RESPALDOS, nombre + ".tar.gz")
+            with tarfile.open(ruta + ".tmp", "w:gz") as tar:
+                tar.add(copia, arcname=nombre + "/votos.db")
+                tar.add(FOTOS, arcname=nombre + "/fotos")
+            os.remove(copia)
+            os.replace(ruta + ".tmp", ruta)
+            # Se conservan los 14 diarios y los 30 más recientes del resto
+            for grupo, tope in ((lambda f: "-diario-" in f, 14), (lambda f: "-diario-" not in f, 30)):
+                for viejo in [f for f in lista_respaldos() if grupo(f)][:-tope]:
+                    os.remove(os.path.join(RESPALDOS, viejo))
+            return ruta
+
+    def respaldo_diario():
+        while True:
+            try:
+                diarios = [f for f in lista_respaldos() if "-diario-" in f]
+                reciente = diarios and time.time() - os.path.getmtime(os.path.join(RESPALDOS, diarios[-1])) < 86400
+                if not reciente:
+                    respaldar("diario")
+            except Exception as error:  # un respaldo fallido no debe tumbar la app
+                app.logger.warning("Respaldo diario falló: %s", error)
+            time.sleep(3600)
+
+    if not app.config.get("TESTING"):
+        threading.Thread(target=respaldo_diario, daemon=True).start()
+
+    @app.get("/admin/respaldo")
+    @solo_admin
+    def descargar_respaldo():
+        ruta = respaldar("manual")
+        return send_file(ruta, as_attachment=True, download_name="respaldo-" + os.path.basename(ruta))
+
+    # ---------- nueva votación y votaciones anteriores ----------
+    @app.post("/admin/nueva-votacion")
+    @solo_admin
+    def nueva_votacion():
+        vacia = request.form.get("modo") == "vacia"
+        if request.form.get("confirmar", "").strip().upper() != "NUEVA":
+            flash("Para confirmar escribe la palabra NUEVA.")
+            return redirect(url_for("panel") + "#nueva")
+        with closing(conectar()) as con:
+            if abierta(con):
+                flash("Cierra la votación antes de empezar una nueva.")
+                return redirect(url_for("panel") + "#nueva")
+        respaldar("antes-de-nueva-votacion")
+        with closing(conectar()) as con:
+            con.execute("BEGIN IMMEDIATE")
+            if abierta(con):
+                con.execute("ROLLBACK")
+                flash("Cierra la votación antes de empezar una nueva.")
+                return redirect(url_for("panel") + "#nueva")
+            total = con.execute("SELECT COUNT(*) FROM votantes").fetchone()[0]
+            if total:
+                titulo = con.execute("SELECT valor FROM ajustes WHERE clave='titulo'").fetchone()
+                con.execute("INSERT INTO archivo (titulo, archivada, total, datos) VALUES (?,?,?,?)",
+                            (titulo[0] if titulo else "Votación", datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                             total, json.dumps(resultados(con), ensure_ascii=False)))
+            con.execute("DELETE FROM votos")
+            con.execute("DELETE FROM votantes")
+            con.execute("DELETE FROM ajustes WHERE clave='bloqueos_ip'")
+            if vacia:  # las fotos quedan en disco: las usa el podio de la votación archivada
+                con.execute("DELETE FROM nominados")
+                con.execute("DELETE FROM categorias")
+            con.execute("COMMIT")
+        flash(("Votación anterior archivada. " if total else "") +
+              ("Nueva votación vacía: carga las categorías abajo." if vacia
+               else "Nueva votación lista con las mismas categorías y nominados, en cero votos."), "ok")
+        return redirect(url_for("panel"))
+
+    def anterior(aid):
+        with closing(conectar()) as con:
+            fila = con.execute("SELECT * FROM archivo WHERE id=?", (aid,)).fetchone()
+        if not fila:
+            abort(404)
+        return fila
+
+    @app.get("/admin/anteriores/<int:aid>")
+    @solo_admin
+    def podio_anterior(aid):
+        anterior(aid)
+        return render_template("podio.html", fuente=url_for("datos_anterior", aid=aid))
+
+    @app.get("/admin/anteriores/<int:aid>/datos")
+    @solo_admin
+    def datos_anterior(aid):
+        fila = anterior(aid)
+        return jsonify(abierta=False, total=fila["total"], categorias=json.loads(fila["datos"]),
+                       etiqueta=f"{fila['titulo']} · archivada el {fecha_local(fila['archivada'])}")
+
+    @app.get("/admin/anteriores/<int:aid>/resultados.csv")
+    @solo_admin
+    def exportar_anterior(aid):
+        return en_csv(json.loads(anterior(aid)["datos"]), f"resultados-anterior-{aid}.csv")
 
     return app
